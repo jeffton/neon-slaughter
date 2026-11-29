@@ -62,8 +62,8 @@ function ground(x, z) {
   if (!grid.has(key)) grid.set(key, node(x, 0, z));
   return grid.get(key);
 }
-for (const z of [-14.5, 14.5]) connect(...[-17.6, -13, -7, 0, 7, 13, 17.6].map(x => ground(x, z)));
-for (const x of [-17.6, 0, 17.6]) connect(...[-14.5, -10, 0, 10, 14.5].map(z => ground(x, z)));
+for (const z of [-14.5, 14.5]) connect(...[-17.6, -13, -7, 0, 7, 13, 17.6].map((x) => ground(x, z)));
+for (const x of [-17.6, 0, 17.6]) connect(...[-14.5, -10, 0, 10, 14.5].map((z) => ground(x, z)));
 const center = node(0, 3, 0);
 for (const side of [-1, 1]) {
   const x = 13 * side;
