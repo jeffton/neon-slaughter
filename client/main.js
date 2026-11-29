@@ -3,12 +3,126 @@ import { buildArena, createAvatar, updateAvatar, createViewGun, updateViewGun } 
 import { createNetwork } from './network.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
+import { createEffects } from './effects.js';
 
-const scene=new THREE.Scene();scene.background=new THREE.Color(0x100d20);scene.fog=new THREE.Fog(0x100d20,35,110);
-const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.outputColorSpace=THREE.SRGBColorSpace;document.querySelector('#game').append(renderer.domElement);
-const camera=new THREE.PerspectiveCamera(75,innerWidth/innerHeight,.05,200);camera.rotation.order='YXZ';scene.add(camera);buildArena(scene);const gun=createViewGun(camera);const input=createInput(renderer.domElement),audio=createAudio(),avatars=new Map(),seen=new Set(),effects=[];
-const net=createNetwork({onStatus(status){document.querySelector('#notice').textContent=status==='connected'?'':status.toUpperCase()}});
-document.querySelector('#start').onclick=()=>{document.querySelector('#overlay').classList.add('hidden');audio.start();input.start()};
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
-let last=performance.now(),acc=0,kick=0;
-function frame(now){requestAnimationFrame(frame);const dt=Math.min((now-last)/1000,.1);last=now;acc+=dt;while(acc>=1/60){net.step(input.sample());acc-=1/60}const state=net.sample();if(state){const me=state.players.find(p=>p.id===net.id);if(me){camera.position.set(me.x,me.y+1.6,me.z);camera.rotation.y=input.angles.yaw;camera.rotation.x=input.angles.pitch;document.querySelector('#health').textContent=me.hp;document.querySelector('#score').innerHTML=`${me.kills} <span>FRAGS</span>`;document.querySelector('#weapon').textContent=me.weapon.toUpperCase();updateViewGun(gun,me.weapon,now/1000,kick)}const ids=new Set();for(const p of state.players){if(p.id===net.id)continue;ids.add(p.id);if(!avatars.has(p.id)){const avatar=createAvatar(p.bot);scene.add(avatar);avatars.set(p.id,avatar)}updateAvatar(avatars.get(p.id),p,now/1000)}for(const [id,obj] of avatars)if(!ids.has(id)){scene.remove(obj);avatars.delete(id)}for(const shot of state.shots||[]){if(seen.has(shot.id))continue;seen.add(shot.id);if(seen.size>1000)seen.delete(seen.values().next().value);const geometry=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(shot.x,shot.y,shot.z),new THREE.Vector3(shot.endX,shot.endY,shot.endZ)]);const line=new THREE.Line(geometry,new THREE.LineBasicMaterial({color:shot.weapon==='lance'?0x68f5ff:0xffa63e,transparent:true,opacity:.9}));scene.add(line);effects.push({line,life:.13});if(shot.player===net.id){kick=1;audio.shot(shot.weapon);if(shot.hit)audio.hit()}}}kick=Math.max(0,kick-dt*5);for(let i=effects.length-1;i>=0;i--){const e=effects[i];e.life-=dt;e.line.material.opacity=Math.max(0,e.life/.13);if(e.life<=0){scene.remove(e.line);e.line.geometry.dispose();e.line.material.dispose();effects.splice(i,1)}}renderer.render(scene,camera)}requestAnimationFrame(frame);
+const scene = new THREE.Scene();
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+document.querySelector('#game').append(renderer.domElement);
+const camera = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, .04, 200);
+camera.rotation.order = 'YXZ';
+scene.add(camera);
+buildArena(scene);
+const gun = createViewGun(camera);
+const input = createInput(renderer.domElement);
+const audio = createAudio();
+const effects = createEffects(scene);
+const avatars = new Map();
+const seen = new Set();
+let net, kick = 0, last = performance.now(), acc = 0, lastFire = 0, lastLife, lastDeaths;
+let weapon = 'stitch';
+const fireRates = { stitch: 140, fan: 650, lance: 800, orb: 500 };
+const overlay = document.querySelector('#overlay');
+const notice = document.querySelector('#notice');
+const crosshair = document.querySelector('#crosshair');
+let noticeUntil = 0;
+function flash(text, duration = 900) {
+  notice.textContent = text;
+  noticeUntil = performance.now() + duration;
+}
+function disconnect() {
+  net?.close();
+  net = null;
+  input.clear();
+  document.exitPointerLock?.();
+  overlay.classList.remove('hidden');
+  document.querySelector('#start').firstChild.textContent = 'RETURN TO THE EXCHANGE ';
+  for (const obj of avatars.values()) scene.remove(obj);
+  avatars.clear();
+  lastLife = lastDeaths = undefined;
+}
+document.querySelector('#start').onclick = () => {
+  if (!net) net = createNetwork({ onStatus(status) {
+    if (status !== 'connected') input.clear();
+    if (status === 'disconnected') flash('CONNECTION LOST', 3000);
+  }});
+  overlay.classList.add('hidden');
+  audio.start();
+  input.start();
+};
+addEventListener('keydown', e => { if (e.code === 'Escape' && net) disconnect(); });
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((now - last) / 1000, .1);
+  last = now;
+  acc += dt;
+  while (acc >= 1 / 60) {
+    if (net) {
+      const command = input.sample();
+      net.step(command);
+      if (command.fire && now - lastFire >= fireRates[weapon]) {
+        lastFire = now;
+        kick = 1;
+        audio.shot(weapon);
+      }
+    }
+    acc -= 1 / 60;
+  }
+  const state = net?.sample();
+  if (state) {
+    const me = state.players.find(p => p.id === net.id);
+    if (me) {
+      if (lastLife !== undefined && me.life !== lastLife) {
+        if (me.deaths > lastDeaths) { audio.death(); flash('REASSEMBLED'); }
+        input.setAngles(me.yaw, me.pitch);
+      }
+      lastLife = me.life;
+      lastDeaths = me.deaths;
+      camera.position.set(me.x, me.y + 1.6, me.z);
+      camera.rotation.y = input.angles.yaw;
+      camera.rotation.x = input.angles.pitch;
+      weapon = me.weapon;
+      document.querySelector('#health').textContent = me.hp;
+      document.querySelector('#score').innerHTML = `${me.kills - me.deaths} <span>NET FRAGS</span>`;
+      document.querySelector('#weapon').textContent = weapon.toUpperCase();
+      updateViewGun(gun, weapon, now / 1000, kick);
+    }
+    const ids = new Set();
+    for (const p of state.players) {
+      if (p.id === net.id) continue;
+      ids.add(p.id);
+      if (!avatars.has(p.id)) {
+        const avatar = createAvatar(p.bot);
+        scene.add(avatar);
+        avatars.set(p.id, avatar);
+      }
+      updateAvatar(avatars.get(p.id), p, now / 1000);
+    }
+    for (const [id, obj] of avatars) if (!ids.has(id)) { scene.remove(obj); avatars.delete(id); }
+    for (const shot of state.shots || []) {
+      if (seen.has(shot.id)) continue;
+      seen.add(shot.id);
+      if (seen.size > 1000) seen.delete(seen.values().next().value);
+      effects.shot(shot);
+      if (shot.player === net.id && shot.hit) {
+        audio.hit(shot.kill);
+        crosshair.classList.remove('hit', 'kill');
+        void crosshair.offsetWidth;
+        crosshair.classList.add(shot.kill ? 'kill' : 'hit');
+        if (shot.kill) flash('FRAG CONFIRMED');
+      }
+    }
+    effects.update(state, dt, now / 1000);
+  }
+  if (noticeUntil && now > noticeUntil) { notice.textContent = ''; noticeUntil = 0; }
+  kick = Math.max(0, kick - dt * 5);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(frame);

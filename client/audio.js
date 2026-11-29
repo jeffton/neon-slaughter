@@ -1,1 +1,21 @@
-export function createAudio(){let ctx;return {start(){ctx??=new AudioContext();ctx.resume()},shot(weapon){if(!ctx)return;const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.type=weapon==='lance'?'sawtooth':'triangle';o.frequency.setValueAtTime(weapon==='orb'?180:420,t);o.frequency.exponentialRampToValueAtTime(65,t+.13);g.gain.setValueAtTime(.045,t);g.gain.exponentialRampToValueAtTime(.001,t+.16);o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+.17)},hit(){if(!ctx)return;const t=ctx.currentTime,o=ctx.createOscillator(),g=ctx.createGain();o.frequency.setValueAtTime(740,t);o.frequency.exponentialRampToValueAtTime(1100,t+.08);g.gain.setValueAtTime(.04,t);g.gain.exponentialRampToValueAtTime(.001,t+.12);o.connect(g).connect(ctx.destination);o.start();o.stop(t+.13)}}}
+export function createAudio() {
+  let ctx;
+  function tone(start, end, duration, type, volume) {
+    if (!ctx) return;
+    const t = ctx.currentTime, oscillator = ctx.createOscillator(), gain = ctx.createGain();
+    oscillator.type = type;
+    oscillator.frequency.setValueAtTime(start, t);
+    oscillator.frequency.exponentialRampToValueAtTime(end, t + duration);
+    gain.gain.setValueAtTime(volume, t);
+    gain.gain.exponentialRampToValueAtTime(.001, t + duration);
+    oscillator.connect(gain).connect(ctx.destination);
+    oscillator.start(t);
+    oscillator.stop(t + duration);
+  }
+  return {
+    start() { ctx ??= new AudioContext(); ctx.resume(); },
+    shot(weapon) { tone(weapon === 'orb' ? 180 : weapon === 'lance' ? 760 : 420, 65, .16, weapon === 'lance' ? 'sawtooth' : 'triangle', .045); },
+    hit(kill) { tone(kill ? 980 : 740, kill ? 1550 : 1100, kill ? .22 : .12, 'sine', .045); },
+    death() { tone(380, 90, .5, 'triangle', .05); }
+  };
+}
