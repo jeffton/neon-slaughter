@@ -1,0 +1,29 @@
+.death-blink {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.death-blink > div {
+  position: absolute;
+  inset-inline: 0;
+  background: #08060e;
+}
+.death-blink-upper,
+.death-blink-lower {
+  height: 60%;
+}
+.death-blink-upper {
+  top: 0;
+  border-radius: 0 0 50% 50% / 0 0 14% 14%;
+  transform: translateY(-100%);
+}
+.death-blink-lower {
+  bottom: 0;
+  border-radius: 50% 50% 0 0 / 14% 14% 0 0;
+  transform: translateY(100%);
+}
+.death-blink-shade {
+  inset-block: 0;
+  opacity: 0;
+}

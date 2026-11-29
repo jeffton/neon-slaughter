@@ -13,6 +13,7 @@ import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
 import { createCombatEvents } from "./combat-events.js";
 import { createWounds } from "./wounds.js";
+import { createDeathBlink } from "./death-blink.js";
 import "./wounds.css";
 import { finishArena } from "./finish.js";
 import { EYE_HEIGHT } from "../shared/motion.js";
@@ -46,6 +47,7 @@ function setMenuView() {
 setMenuView();
 const input = createInput(renderer.domElement);
 const wounds = createWounds(document.querySelector("#hud"));
+const deathBlink = createDeathBlink(document.querySelector("#game"));
 const avatars = new Map();
 const effects = createEffects(scene, camera, (id) => {
   const avatar = avatars.get(id);
@@ -87,6 +89,7 @@ function disconnect() {
   setMenuView();
   effects.reset();
   wounds.clear();
+  deathBlink.reset();
   previousPlayers = [];
   audio.suspend();
   input.clear();
@@ -110,6 +113,7 @@ function enter(pointer = true) {
           !document.hidden && overlay.classList.contains("hidden");
         combatEvents.observe(state, playing);
         const me = state.players.find((p) => p.id === net?.id);
+        if (me) deathBlink.observe(me.deaths, playing);
         if (me && me.life !== authoritativeLife) {
           authoritativeLife = me.life;
           input.setAngles(me.yaw, me.pitch);
@@ -120,6 +124,7 @@ function enter(pointer = true) {
           input.clear();
           effects.reset();
           wounds.clear();
+          deathBlink.reset();
           previousPlayers = [];
           combatEvents.reset();
           remoteShots.clear();
@@ -153,6 +158,7 @@ function toggleMute() {
 muteButton.onclick = toggleMute;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
+    deathBlink.cancel();
     combatEvents.discard();
     audio.suspend();
   } else if (net && overlay.classList.contains("hidden")) audio.start();
@@ -168,6 +174,7 @@ document.addEventListener("pointerlockchange", () => {
     matchMedia("(pointer:fine)").matches
   ) {
     input.clear();
+    deathBlink.cancel();
     combatEvents.discard();
     audio.suspend();
     overlay.classList.remove("hidden");
