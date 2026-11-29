@@ -29,6 +29,7 @@ function decode(data, binary) {
     const value = JSON.parse(data.toString());
     if (value?.t === 'ping' && Number.isSafeInteger(value.n)) return value;
     if (value?.t !== 'input' || !Number.isSafeInteger(value.seq) || value.seq < 0 ||
+        !Number.isSafeInteger(value.arenaEpoch) || value.arenaEpoch < 1 ||
         !Number.isSafeInteger(value.life) || value.life < 0 ||
         ![value.yaw, value.pitch, value.x, value.z].every(Number.isFinite) ||
         typeof value.jump !== 'boolean' || typeof value.fire !== 'boolean' ||
@@ -38,7 +39,7 @@ function decode(data, binary) {
     const magnitude = Math.hypot(x, z);
     const scale = Math.max(1, magnitude);
     return {
-      t: 'input', seq: value.seq, life: value.life, yaw: value.yaw % (2 * Math.PI),
+      t: 'input', seq: value.seq, life: value.life, arenaEpoch: value.arenaEpoch, yaw: value.yaw % (2 * Math.PI),
       pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, value.pitch)),
       x: magnitude > WALK_DEAD_ZONE ? x / scale : 0,
       z: magnitude > WALK_DEAD_ZONE ? z / scale : 0, jump: value.jump, fire: value.fire, firePressed: value.firePressed === true,
@@ -134,7 +135,7 @@ export function attachTransport(server, game, { now = () => performance.now() } 
       }
       if (command.t === 'ping') {
         peer.pong = command.n;
-      } else if (!peer.dead && command.seq > peer.seq && command.life === peer.life) {
+      } else if (!peer.dead && command.arenaEpoch === game.arenaEpoch && command.seq > peer.seq && command.life === peer.life) {
         recordActivity(peer, command, at);
         peer.seq = command.seq;
         command.receivedTick = game.tick;
@@ -165,6 +166,7 @@ export function attachTransport(server, game, { now = () => performance.now() } 
       peer.pending = null;
       game.input(peer.id, command, command.receivedTick);
     }
+    const previousEpoch = game.arenaEpoch;
     const state = game.step();
     for (const peer of peers.values()) {
       const { life, respawnAt, yaw, pitch } = game.players.get(peer.id);
@@ -177,7 +179,7 @@ export function attachTransport(server, game, { now = () => performance.now() } 
         peer.aim = { yaw, pitch };
       }
     }
-    if (state.tick % SNAPSHOT_EVERY || !peers.size) return;
+    if (!peers.size || (state.arenaEpoch === previousEpoch && state.tick % SNAPSHOT_EVERY)) return;
     const wire = snapshotWire(state);
     for (const socket of peers.keys()) {
       if (socket.readyState === WebSocket.OPEN && !socket.bufferedAmount) socket.send(wire);

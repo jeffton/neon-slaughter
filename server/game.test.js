@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as arena from '../shared/arena.js';
-import { DT, move, PLAYER_RADIUS, standable } from '../shared/motion.js';
+import { arenaById, arenas } from '../shared/arena.js';
+import { coverDistance, DT, EYE_HEIGHT, move, PLAYER_HEIGHT, PLAYER_RADIUS, standable } from '../shared/motion.js';
 import { botBrain, botInput } from './bots.js';
-import { Game } from './game.js';
+import { ARENA_DURATION_TICKS, Game } from './game.js';
 import { DEATH_TICKS } from '../shared/death.js';
 
 const box = (x, y, z, w, h, d) => ({ x, y, z, w, h, d });
@@ -11,9 +11,10 @@ const floor = box(0, -1, 0, 100, 2, 100);
 const pos = (x, z, y = 0) => ({ x, y, z });
 const pose = (x, z, y = 0) => ({ ...pos(x, z, y), yaw: 0, pitch: 0, vy: 0, grounded: true });
 const controls = (opts = {}) => ({ yaw: 0, pitch: 0, x: 0, z: 0, jump: false, fire: false, ...opts });
-const fixture = (opts = {}, bots = 0) => new Game({ bots, arena: { boxes: [floor], spawns: [pos(0, 0), pos(0, -6)], pads: [], navNodes: [], ...opts } });
+const arena = arenaById('dispatch');
+const fixture = (opts = {}, bots = 0) => new Game({ bots, arena: { id: 'dispatch', boxes: [floor], spawns: [pos(0, 0), pos(0, -6)], pads: [], navNodes: [], ...opts } });
 const player = (g, id) => g.players.get(id);
-const input = (g, id, seq, opts) => g.input(id, { seq, life: player(g, id).life, ...controls(opts) });
+const input = (g, id, seq, opts) => g.input(id, { seq, life: player(g, id).life, arenaEpoch: g.arenaEpoch, ...controls(opts) });
 const advance = (g, ticks) => { for (let i = 0; i < ticks; i++) g.step(); };
 
 function duel(opts) {
@@ -27,7 +28,7 @@ function duel(opts) {
 
 test('the motor climbs real steps and keeps head clear of a low ceiling', () => {
   let p = pose(13, 14);
-  for (let i = 0; i < 62; i++) p = move(p, controls({ z: 1 }));
+  for (let i = 0; i < 62; i++) p = move(p, controls({ z: 1 }), DT, arena.boxes);
   assert.equal(p.y, 3);
   assert.ok(p.grounded && p.z < 6);
   let jumping = pose(0, 0);
@@ -92,7 +93,7 @@ test('same-step fire allows trades; stale triggers and orbs cannot survive playe
   input(g, 'b', 1, { fire: true, yaw: Math.PI });
   const state = g.step();
   assert.deepEqual(state.players.map(p => [p.hp, p.kills, p.deaths]), [[0, 1, 1], [0, 1, 1]]);
-  g.input('a', { seq: 2, life: oldLife, ...controls({ fire: true, z: 1 }) });
+  input(g, 'a', 2, { life: oldLife, fire: true, z: 1 });
   g.step();
   assert.equal(player(g, 'a').ack, 1);
   assert.equal(g.snapshot().shots.length, 2);
@@ -161,7 +162,7 @@ test('dead players freeze, cannot block rewind or consume pickups, and need new-
   const spawned = { ...player(g, 'b') };
   assert.equal(spawned.respawnAt, 0);
   assert.notEqual(spawned.life, before.life);
-  g.input('b', { seq: 3, life: before.life, ...controls({ z: 1, fire: true, jump: true }) });
+  input(g, 'b', 3, { life: before.life, z: 1, fire: true, jump: true });
   g.step();
   assert.deepEqual([player(g, 'b').x, player(g, 'b').z], [spawned.x, spawned.z]);
   assert.equal(g.snapshot().shots.some(s => s.player === 'b'), false);
@@ -206,14 +207,14 @@ test('a routing bot crosses long edges and climbs to a rival above the freight b
   let climbed = false;
   for (let tick = 1; tick <= 600; tick++) {
     const players = new Map([[bot.id, bot], [opponent.id, opponent]]);
-    bot = move(bot, botInput(bot, brain, players, [], arena, tick));
+    bot = move(bot, botInput(bot, brain, players, [], arena, tick), DT, arena.boxes);
     if (bot.y >= 2.99) climbed = true;
   }
   assert.ok(climbed, `stalled at ${bot.x.toFixed(2)}, ${bot.y.toFixed(2)}, ${bot.z.toFixed(2)}`);
 });
 
 test('default solo bots contest pickups, navigate cover and reach the player', () => {
-  const game = new Game();
+  const game = new Game({ arena });
   game.join('human');
   const collected = new Set();
   for (let i = 0; i < 3600; i++) {
@@ -223,4 +224,106 @@ test('default solo bots contest pickups, navigate cover and reach the player', (
   assert.ok(state.players.find(p => p.id === 'human').deaths > 0);
   assert.ok(state.players.filter(p => p.bot).every(p => p.kills > 0 && p.deaths > 0));
   assert.ok(['fan', 'lance', 'orb'].every(weapon => collected.has(weapon)));
+});
+
+test('all maps can start a match; the five-minute gate waits for the next death, not an earlier corpse', () => {
+  for (let i = 0; i < arenas.length; i++) {
+    const state = new Game({ random: () => (i + 0.5) / arenas.length }).snapshot();
+    assert.equal(state.arenaId, arenas[i].id);
+    assert.equal(state.arenaEpoch, 1);
+  }
+  const game = new Game({ bots: 0, random: () => 0 });
+  assert.equal(ARENA_DURATION_TICKS * DT, 300);
+  advance(game, ARENA_DURATION_TICKS - 2);
+  game.join('a');
+  game.join('b');
+  Object.assign(player(game, 'a'), pose(0, 10));
+  Object.assign(player(game, 'b'), pose(0, 8), { hp: 1 });
+  input(game, 'a', 1, { firePressed: true });
+  const tooEarly = game.step();
+  assert.equal(tooEarly.players[1].hp, 0);
+  assert.equal(tooEarly.arenaEpoch, 1);
+  const threshold = game.step();
+  assert.equal(threshold.time, 300);
+  assert.equal(threshold.arenaEpoch, 1);
+  advance(game, DEATH_TICKS);
+  assert.equal(game.arenaEpoch, 1);
+  Object.assign(player(game, 'a'), pose(0, 10), { weapon: 'lance', readyAt: game.tick });
+  Object.assign(player(game, 'b'), pose(0, 8), { hp: 1, weapon: 'lance', readyAt: game.tick });
+  input(game, 'a', 2, { firePressed: true });
+  input(game, 'b', 1, { yaw: Math.PI, firePressed: true });
+  const rotated = game.step();
+  assert.equal(rotated.arenaEpoch, 2);
+  assert.equal(rotated.arenaId, arenas[1].id);
+  assert.equal(game.arenaStartedAt, rotated.tick);
+  assert.deepEqual(rotated.players.map(({ kills, deaths, hp }) => [kills, deaths, hp]), [[2, 0, 100], [0, 2, 100]]);
+  assert.deepEqual(rotated.shots, []);
+  player(game, 'b').y = -9;
+  assert.equal(game.step().arenaEpoch, 2, 'new arena gets a full five minutes');
+});
+
+test('a bot death rotates atomically and clears the outgoing world, preserving scores and session state', () => {
+  const game = new Game({ bots: 1, random: () => 0 });
+  game.join('a');
+  game.arenaStartedAt = -ARENA_DURATION_TICKS;
+  Object.assign(player(game, 'a'), pose(0, 10), { kills: 7, deaths: 2, hp: 45, weapon: 'orb' });
+  Object.assign(player(game, 'bot:0'), pose(0, 8), { kills: 3, deaths: 1, hp: 1 });
+  const previous = game.step();
+  const oldBrain = game.brains.get('bot:0');
+  game.setLatency('a', 90);
+  game.pads[0].active = false;
+  game.pads[0].readyAt = game.tick + 600;
+  input(game, 'a', 1, { firePressed: true });
+  assert.equal(game.step().projectiles.length, 1);
+  Object.assign(player(game, 'a'), pose(0, 10), { weapon: 'lance', readyAt: game.tick });
+  Object.assign(player(game, 'bot:0'), pose(0, 8), { hp: 1 });
+  input(game, 'a', 2, { firePressed: true });
+  const state = game.step();
+  assert.equal(state.arenaEpoch, 2);
+  assert.notEqual(state.arenaId, previous.arenaId);
+  assert.deepEqual(state.players.map(({ kills, deaths, hp, weapon, respawnAt }) => [kills, deaths, hp, weapon, respawnAt]),
+    [[8, 2, 100, 'stitch', 0], [3, 2, 100, 'stitch', 0]]);
+  for (const p of state.players) {
+    assert.ok(p.life > previous.players.find(old => old.id === p.id).life);
+    assert.ok(game.arena.spawns.some(s => p.x === s.x && p.y === s.y && p.z === s.z));
+  }
+  assert.deepEqual(state.pickups, game.arena.pads.map(({ id }) => ({ id, active: true, readyAt: 0 })));
+  assert.deepEqual(state.projectiles, []);
+  assert.deepEqual(state.shots, []);
+  assert.deepEqual(game.history, []);
+  assert.deepEqual(oldBrain.path, []);
+  assert.equal(game.inputs.get('a').rewindTicks, 11);
+  assert.equal(player(game, 'a').ack, 2);
+  input(game, 'a', 100, { arenaEpoch: 1, x: 1, firePressed: true, jump: true });
+  assert.equal(game.inputs.get('a').pending, null);
+  input(game, 'a', 3, { yaw: player(game, 'a').yaw });
+  assert.equal(game.step().players[0].ack, 3);
+});
+
+test('a room at capacity gets distinct standable positions on every destination arena', () => {
+  for (const [i, destination] of arenas.entries()) {
+    const initial = (i + 1) % arenas.length;
+    const alternate = arenas.filter((_, index) => index !== initial).indexOf(destination);
+    const draws = [(initial + 0.5) / arenas.length, (alternate + 0.5) / (arenas.length - 1)];
+    const game = new Game({ bots: 0, random: () => draws.shift() });
+    game.join('trigger');
+    const trigger = player(game, 'trigger');
+    for (let i = 1; i < 64; i++) game.players.set(i, { ...trigger, id: i, respawnAt: 2 });
+    trigger.y = -9;
+    game.arenaStartedAt = -ARENA_DURATION_TICKS;
+    const state = game.step();
+    assert.equal(state.arenaId, destination.id);
+    const positions = state.players;
+    assert.equal(positions.length, 64);
+    const [a, b] = positions;
+    const delta = [b.x - a.x, b.y - a.y, b.z - a.z];
+    const range = Math.hypot(...delta);
+    const [x, y, z] = delta.map(n => n / range);
+    assert.ok(coverDistance({ ...a, y: a.y + EYE_HEIGHT }, { x, y, z }, range, destination.boxes) < range);
+    for (const [i, p] of positions.entries()) {
+      assert.ok(standable(p, destination.boxes));
+      assert.ok(!positions.slice(0, i).some(q => Math.abs(q.y - p.y) < PLAYER_HEIGHT
+        && Math.abs(q.x - p.x) < 2 * PLAYER_RADIUS && Math.abs(q.z - p.z) < 2 * PLAYER_RADIUS));
+    }
+  }
 });

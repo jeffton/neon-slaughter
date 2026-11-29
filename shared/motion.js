@@ -1,5 +1,3 @@
-import { boxes as arenaBoxes } from './arena.js';
-
 export const DT = 1 / 60;
 export const WALK_DEAD_ZONE = 0.14;
 export const PLAYER_RADIUS = 0.32;
@@ -77,7 +75,7 @@ function vertical(p, distance, boxes) {
   p.y = end;
 }
 
-export function move(player, input, dt = DT, boxes = arenaBoxes) {
+export function move(player, input, dt, boxes) {
   const { yaw, pitch } = input;
   const scale = SPEED * dt / Math.max(1, Math.hypot(input.x, input.z));
   const s = Math.sin(yaw);
@@ -95,7 +93,7 @@ export function move(player, input, dt = DT, boxes = arenaBoxes) {
   return p;
 }
 
-export function standable({ x, y, z }, boxes = arenaBoxes) {
+export function standable({ x, y, z }, boxes) {
   return !boxes.some(b => blocks(x, y, z, b))
     && boxes.some(b => Math.abs(y - (b.y + b.h / 2)) < EPSILON && horizontalOverlap(x, z, b));
 }
@@ -120,7 +118,7 @@ export function rayBox(x, y, z, dx, dy, dz, b, max) {
   return exit > EPSILON ? entry : Infinity;
 }
 
-export function coverDistance(origin, direction, max, boxes = arenaBoxes) {
+export function coverDistance(origin, direction, max, boxes) {
   let distance = max;
   for (const b of boxes) {
     distance = Math.min(distance, rayBox(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, b, distance));

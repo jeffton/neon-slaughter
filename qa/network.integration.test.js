@@ -5,7 +5,7 @@ import { setInterval, setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createInput } from '../client/input.js';
 import { createNetwork } from '../client/network.js';
-import { Game } from '../server/game.js';
+import { ARENA_DURATION_TICKS, Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { DT } from '../shared/motion.js';
 import { DEATH_TICKS } from '../shared/death.js';
@@ -35,19 +35,24 @@ async function connect(t, endpoint) {
   let id;
   let state;
   let seq = 0;
+  const firstStates = new Map();
   socket.on('message', (bytes) => {
     const message = JSON.parse(bytes);
     if (message.t === 'hello') id = message.id;
-    if (message.t === 'state') state = message;
+    if (message.t === 'state') {
+      state = message;
+      if (!firstStates.has(state.arenaEpoch)) firstStates.set(state.arenaEpoch, state);
+    }
   });
   await until(() => state && id, 'peer receives hello and initial state');
   return {
     socket,
+    firstStates,
     get id() { return id; },
     get state() { return state; },
     get player() { return state.players.find((player) => player.id === id); },
     send(input) {
-      socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: this.player.life, ...neutral, ...input }));
+      socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: this.player.life, arenaEpoch: state.arenaEpoch, ...neutral, ...input }));
       return seq;
     },
   };
@@ -79,6 +84,7 @@ test('AFK clock ignores neutral traffic, tiny wrapped jitter, dead inputs and sp
   let now = 0;
   const yaw = Math.PI - 0.001;
   const arena = {
+    id: 'dispatch',
     boxes: [box(0, -0.5, 0, 30, 1, 30)],
     spawns: [{ x: 0, y: 0, z: 0, yaw }, { x: 8, y: 0, z: 0, yaw: 1 }],
     pads: [], navNodes: [],
@@ -118,6 +124,7 @@ test('AFK clock ignores neutral traffic, tiny wrapped jitter, dead inputs and sp
 test('fresh blocked walking, sustained fire, jump and aim renew the idle deadline', async (t) => {
   let now = 0;
   const arena = {
+    id: 'dispatch',
     boxes: [box(0, -0.5, 0, 30, 1, 30), box(0.82, 1.5, 0, 1, 3, 3)],
     spawns: [{ x: 0, y: 0, z: 0, yaw: 0 }], pads: [], navNodes: [],
   };
@@ -298,6 +305,7 @@ test('hidden sessions never rejoin after a minute unless the original socket pro
 
 test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
   const arena = {
+    id: 'dispatch',
     boxes: [box(0, -0.5, 0, 30, 1, 30), box(0, 1.5, 0, 0.5, 3, 2)],
     spawns: [{ x: -3, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }],
     pads: [{ id: 'lance-pad', x: -3, y: 0, z: 0, weapon: 'lance' },
@@ -348,6 +356,57 @@ test('authoritative transfer: cover blocks shots, pickup changes weapon, death r
   assert.equal(respawned.hp, 100);
   assert.equal(respawned.deaths, 1);
   await until(() => playerIn(a.state, b.id)?.life === respawned.life && a.player.kills === 1, 'attacker sees same respawn and kill');
+});
+
+test('open peers receive the same fresh map on the decisive shot and reject stale map inputs', async (t) => {
+  const game = new Game({ bots: 0, random: () => 0 });
+  const input = game.input.bind(game);
+  game.input = (id, command, receivedTick) => {
+    if (!(command.firePressed && (game.tick + 1) % 2 === 0)) input(id, command, receivedTick);
+  };
+  const endpoint = await listen(t, game);
+  const a = await connect(t, endpoint);
+  const b = await connect(t, endpoint);
+  for (const peer of [a, b]) {
+    assert.equal(peer.firstStates.get(1)?.arenaId, 'dispatch');
+  }
+  const lives = [a, b].map(peer => [peer.id, peer.player.life]);
+  game.arenaStartedAt = game.tick - ARENA_DURATION_TICKS;
+  Object.assign(game.players.get(a.id), { x: 0, y: 0, z: 10, yaw: 0 });
+  Object.assign(game.players.get(b.id), { x: 0, y: 0, z: 8, yaw: Math.PI });
+  const firing = globalThis.setInterval(() => {
+    if (a.state.arenaEpoch === 1) a.send({ firePressed: true });
+  }, 50);
+  try {
+    await until(() => a.state.arenaEpoch === 2 && b.state.arenaEpoch === 2, 'both live sockets transition on a lethal shot');
+  } finally {
+    clearInterval(firing);
+  }
+  const transitions = [a, b].map(peer => peer.firstStates.get(2));
+  assert.deepEqual(transitions[0], transitions[1]);
+  const entered = transitions[0];
+  assert.equal(entered.arenaId, 'switchyard');
+  assert.equal(entered.tick, game.arenaStartedAt);
+  assert.equal(entered.tick % 2, 1, 'transition snapshot does not wait for the regular cadence');
+  assert.equal(entered.players.length, 2);
+  for (const [id, life] of lives) {
+    const p = playerIn(entered, id);
+    assert.ok(p.life > life);
+    assert.equal(p.hp, 100);
+    assert.equal(p.respawnAt, 0);
+  }
+  assert.deepEqual([playerIn(entered, a.id).kills, playerIn(entered, b.id).deaths], [1, 1]);
+  assert.deepEqual(entered.shots, []);
+  assert.deepEqual(entered.projectiles, []);
+  assert.ok(entered.pickups.length > 0 && entered.pickups.every(pad => pad.active));
+  const oldAck = b.player.ack;
+  b.send({ seq: 1000, arenaEpoch: 1, x: 1, fire: true, jump: true });
+  await until(() => b.state.tick >= entered.tick + 8, 'several new map ticks elapse');
+  assert.equal(b.player.ack, oldAck);
+  assert.equal(b.state.shots.length, 0);
+  const resumed = b.send({ yaw: b.player.yaw, x: 1 });
+  await until(() => b.player.ack === resumed, 'same socket accepts a regular new-epoch command');
+  assert.equal(b.socket.readyState, WebSocket.OPEN);
 });
 
 async function impairedLink(t, endpoint) {
@@ -413,7 +472,7 @@ test('client discards speculative motion and fire at the death and spawn snapsho
 });
 
 test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', async (t) => {
-  const game = new Game({ bots: 0 });
+  const game = new Game({ bots: 0, random: () => 0 });
   const endpoint = await listen(t, game);
   const link = await impairedLink(t, endpoint);
   const statuses = [];
@@ -455,7 +514,7 @@ test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', a
 });
 
 test('sustained 30 FPS predicts every tick and reconciles covered durations over 90 ms RTT', async (t) => {
-  const endpoint = await listen(t, new Game({ bots: 0 }));
+  const endpoint = await listen(t, new Game({ bots: 0, random: () => 0 }));
   const link = await impairedLink(t, endpoint);
   let wire;
   const client = createNetwork({ url: link.endpoint, onState: (state) => { wire = state; } });

@@ -1,10 +1,11 @@
-import * as defaultArena from '../shared/arena.js';
+import { arenas } from '../shared/arena.js';
 import { DT, EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, coverDistance, move, rayBox, standable } from '../shared/motion.js';
 import { DEATH_TICKS } from '../shared/death.js';
 import { direction, STARTER, WEAPONS } from '../shared/weapons.js';
 import { botBrain, botInput } from './bots.js';
 
 const TICK_RATE = 1 / DT;
+export const ARENA_DURATION_TICKS = 300 * TICK_RATE;
 const HISTORY_TICKS = 12;
 const HOLD_TICKS = 15;
 const FX_TICKS = 18;
@@ -29,34 +30,112 @@ function occupied(s, rivals) {
     && Math.abs(p.x - s.x) < 2 * PLAYER_RADIUS && Math.abs(p.z - s.z) < 2 * PLAYER_RADIUS);
 }
 
+function neighboringSpawns(spawns) {
+  const gaps = [-1, 0, 1];
+  const offset = 3 * PLAYER_RADIUS;
+  return gaps.flatMap(x => gaps.flatMap(z => x || z ? spawns.map(s =>
+    ({ ...s, x: s.x + x * offset, z: s.z + z * offset })) : []));
+}
+
 function spawnCandidates(arena, rivals) {
   const vacant = arena.spawns.filter(s => !occupied(s, rivals));
   if (vacant.length) return vacant;
-  const gaps = [-1, 0, 1];
-  const offset = 3 * PLAYER_RADIUS;
-  const neighbors = arena.spawns.flatMap(s => gaps.flatMap(x => gaps.map(z =>
-    ({ ...s, x: s.x + x * offset, z: s.z + z * offset }))));
-  const safe = [...neighbors, ...arena.navNodes].filter(s => standable(s, arena.boxes) && !occupied(s, rivals));
+  const nearby = [...neighboringSpawns(arena.spawns), ...arena.navNodes];
+  const safe = nearby.filter(s => standable(s, arena.boxes) && !occupied(s, rivals));
   return safe.length ? safe : arena.spawns;
+}
+
+function chooseSpawn(spawns, rivals, boxes, index) {
+  let selected;
+  let fewest = Infinity;
+  let leastVisible = Infinity;
+  let farthest = -Infinity;
+  for (let i = 0; i < spawns.length; i++) {
+    const s = spawns[(index + i) % spawns.length];
+    let near = 0;
+    let visible = 0;
+    let closest = Infinity;
+    for (const rival of rivals) {
+      const distance = Math.hypot(s.x - rival.x, s.y - rival.y, s.z - rival.z);
+      if (distance < SPAWN_RADIUS) near++;
+      if (canSee(eye(s), eye(rival), boxes)) visible++;
+      closest = Math.min(closest, distance);
+    }
+    if (near < fewest || (near === fewest && (visible < leastVisible || (visible === leastVisible && closest > farthest)))) {
+      selected = s;
+      fewest = near;
+      leastVisible = visible;
+      farthest = closest;
+    }
+  }
+  return selected;
+}
+
+function freshSpawnPoints(arena, count) {
+  const selected = [];
+  let vacant = arena.spawns;
+  while (selected.length < count && vacant.length) {
+    const point = chooseSpawn(vacant, selected, arena.boxes, selected.length);
+    selected.push(point);
+    vacant = vacant.filter(s => s !== point);
+  }
+  if (selected.length === count) return selected;
+  for (const point of [...neighboringSpawns(arena.spawns), ...arena.navNodes]) {
+    if (standable(point, arena.boxes) && !occupied(point, selected)) selected.push(point);
+    if (selected.length >= count) break;
+  }
+  return selected;
 }
 const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt }) =>
   ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt });
 
 export class Game {
-  constructor({ bots = 2, arena = defaultArena } = {}) {
-    this.arena = arena;
+  constructor({ bots = 2, arena, random = Math.random } = {}) {
+    this.arenas = arena ? [arena] : arenas;
+    this.random = random;
+    this.arena = this.pickArena(this.arenas);
+    this.arenaEpoch = 1;
+    this.arenaStartedAt = 0;
+    this.rotationPending = false;
     this.botCount = bots;
     this.tick = 0;
     this.players = new Map();
     this.inputs = new Map();
     this.brains = new Map();
-    this.pads = arena.pads.map(p => ({ ...p, active: true, readyAt: 0 }));
+    this.pads = this.freshPads();
     this.history = [];
     this.shots = [];
     this.projectiles = [];
     this.event = 0;
     this.life = 0;
     this.spawnIndex = 0;
+  }
+
+  pickArena(candidates) {
+    return candidates[Math.floor(this.random() * candidates.length)];
+  }
+
+  freshPads() {
+    return this.arena.pads.map(p => ({ ...p, active: true, readyAt: 0 }));
+  }
+
+  rotateArena() {
+    this.arena = this.pickArena(this.arenas.filter(arena => arena !== this.arena));
+    this.arenaEpoch++;
+    this.arenaStartedAt = this.tick;
+    this.rotationPending = false;
+    this.pads = this.freshPads();
+    this.history = [];
+    this.shots = [];
+    this.projectiles = [];
+    this.spawnIndex = 0;
+    const spawns = freshSpawnPoints(this.arena, this.players.size);
+    let index = 0;
+    for (const p of this.players.values()) {
+      this.placePlayer(p, spawns[index++]);
+      this.clearInput(p);
+    }
+    return this.snapshot();
   }
 
   join(id) {
@@ -106,9 +185,9 @@ export class Game {
   input(id, msg, receivedTick = this.tick) {
     const queue = this.inputs.get(id);
     const p = this.players.get(id);
-    const { seq, life, yaw, pitch, x, z, jump, fire, firePressed } = msg;
-    if (!queue || p.respawnAt || !Number.isSafeInteger(seq) || seq <= (queue.pending?.seq ?? p.ack)
-      || life !== p.life || ![yaw, pitch, x, z].every(Number.isFinite)) return;
+    const { seq, life, arenaEpoch, yaw, pitch, x, z, jump, fire, firePressed } = msg;
+    if (!queue || p.respawnAt || arenaEpoch !== this.arenaEpoch || life !== p.life
+      || !Number.isSafeInteger(seq) || seq <= (queue.pending?.seq ?? p.ack) || ![yaw, pitch, x, z].every(Number.isFinite)) return;
     queue.pending = {
       seq, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch: clamp(pitch, Math.PI / 2 - 0.001),
       x: clamp(x, 1), z: clamp(z, 1), jump: jump === true, fire: fire === true, firePressed: firePressed === true,
@@ -135,28 +214,10 @@ export class Game {
   spawn(p) {
     const rivals = [...this.players.values()].filter(rival => rival.id !== p.id && !rival.respawnAt);
     const spawns = spawnCandidates(this.arena, rivals);
-    let selected;
-    let fewest = Infinity;
-    let leastVisible = Infinity;
-    let farthest = -Infinity;
-    for (let i = 0; i < spawns.length; i++) {
-      const s = spawns[(this.spawnIndex + i) % spawns.length];
-      let near = 0;
-      let visible = 0;
-      let closest = Infinity;
-      for (const rival of rivals) {
-        const distance = Math.hypot(s.x - rival.x, s.y - rival.y, s.z - rival.z);
-        if (distance < SPAWN_RADIUS) near++;
-        if (canSee(eye(s), eye(rival), this.arena.boxes)) visible++;
-        closest = Math.min(closest, distance);
-      }
-      if (near < fewest || (near === fewest && (visible < leastVisible || (visible === leastVisible && closest > farthest)))) {
-        selected = s;
-        fewest = near;
-        leastVisible = visible;
-        farthest = closest;
-      }
-    }
+    this.placePlayer(p, chooseSpawn(spawns, rivals, this.arena.boxes, this.spawnIndex));
+  }
+
+  placePlayer(p, selected) {
     this.spawnIndex++;
     const yaw = selected.yaw ?? Math.atan2(selected.x, selected.z);
     Object.assign(p, {
@@ -185,6 +246,7 @@ export class Game {
     p.respawnAt = this.tick + DEATH_TICKS;
     p.vy = 0;
     this.clearInput(p);
+    this.rotationPending = this.arenas.length > 1 && this.tick - this.arenaStartedAt >= ARENA_DURATION_TICKS;
     return true;
   }
 
@@ -263,6 +325,7 @@ export class Game {
       const target = this.players.get(id);
       const valid = target && !target.respawnAt && target.life === life ? target : null;
       const kill = valid ? this.damage(target, WEAPONS[weapon].damage, player) : false;
+      if (this.rotationPending) return;
       this.shot(player, weapon, origin, end, valid, kill);
     }
   }
@@ -281,6 +344,7 @@ export class Game {
         || (distance > 0 && coverDistance(impact, { x: x / distance, y: y / distance, z: z / distance }, distance, this.arena.boxes) < distance))) continue;
       const amount = p === hit ? spec.damage : Math.ceil(spec.damage * 0.65 * (1 - distance / spec.splash));
       const kill = this.damage(p, amount, orb.player);
+      if (this.rotationPending) return;
       this.shot(orb.player, orb.weapon, impact, contact, p, kill);
     }
     this.shot(orb.player, orb.weapon, impact, contact, null, false);
@@ -293,7 +357,7 @@ export class Game {
 
   advanceProjectiles() {
     this.projectiles = this.projectiles.filter(orb => {
-      if (!this.liveProjectile(orb)) return false;
+      if (this.rotationPending || !this.liveProjectile(orb)) return false;
       const range = Math.min(WEAPONS[orb.weapon].speed * DT, orb.range);
       const trace = this.trace(orb, orb.dir, range, this.players.values(), orb.player);
       if (trace.distance < range) {
@@ -308,20 +372,25 @@ export class Game {
 
   step() {
     this.tick++;
+    if (this.rotationPending) return this.rotateArena();
     const actions = [];
     for (const old of this.players.values()) {
       if (old.respawnAt) continue;
       const cmd = this.command(old);
       const p = move(old, cmd, DT, this.arena.boxes);
       this.players.set(p.id, p);
-      if (p.y < -8) this.damage(p, p.hp);
-      else if (cmd.fire) actions.push({ p, cmd });
+      if (p.y < -8) {
+        this.damage(p, p.hp);
+        if (this.rotationPending) return this.rotateArena();
+      } else if (cmd.fire) actions.push({ p, cmd });
     }
     this.pickups();
     this.advanceProjectiles();
+    if (this.rotationPending) return this.rotateArena();
     const impacts = [];
     for (const { p, cmd } of actions) if (!p.respawnAt) this.fire(p, cmd, impacts);
     this.resolve(impacts);
+    if (this.rotationPending) return this.rotateArena();
     this.projectiles = this.projectiles.filter(orb => this.liveProjectile(orb));
     for (const p of this.players.values()) {
       if (p.respawnAt && this.tick >= p.respawnAt) this.spawn(p);
@@ -334,7 +403,7 @@ export class Game {
 
   snapshot() {
     return {
-      t: 'state', tick: this.tick, time: this.tick * DT,
+      t: 'state', tick: this.tick, time: this.tick * DT, arenaId: this.arena.id, arenaEpoch: this.arenaEpoch,
       players: [...this.players.values()].map(serialize),
       pickups: this.pads.map(({ id, active, readyAt }) => ({ id, active, readyAt: active ? 0 : readyAt * DT })),
       shots: this.shots.map(({ tick, ...s }) => s),
