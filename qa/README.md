@@ -19,6 +19,12 @@ Use `QA_AWAY_ONLY=1` to exercise the inactivity timeout through two native brows
 
 Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
 
+## First-person hands
+
+`QA_DIST=dist QA_VIDEO=1 node qa/hands.mjs` captures the four foreground weapons in 393×695 portrait and 695×393 landscape (DPR 3), in open space and next to a wall. It uses real touch fire and verifies the authoritative shot and rendered recoil; `after-tap` stills may be after recoil has settled, so use the WebMs for peak motion. Open-lane samples also drive actual touch walking in Chromium or keyboard walking in WebKit. `QA_HANDS_CASE` selects one of `portrait-open`, `portrait-wall`, `landscape-open`, `landscape-wall`; `QA_HANDS_WEAPON` selects one weapon. Set `QA_HANDS_ENGINE=webkit` for WebKit, with `QA_WEBKIT_ROOT` and `QA_WEBKIT_COMPAT` for an existing compatible WPE installation, when needed.
+
+The isolated `QA_HANDS_CONTROL=tan-tag|ordinary-depth` comparison requires `QA_HANDS_CASE=portrait-open`. These diagnostic renders tag a vertex color or remove foreground projection compression in the browser; they are not stock game captures. The receipt hashes all supplied build files.
+
 ## Audio playback and recovery
 
 Build the target revision first (`npm run build`). Run `node qa/audio.mjs` from the repo root (`QA_DIST` selects another build directory). Include native WebKitGTK by starting `WebKitWebDriver` and setting `AUDIO_WEBKIT_WEBDRIVER` to its loopback URL in the same X11 session, or under Xvfb:
