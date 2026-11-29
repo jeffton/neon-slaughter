@@ -47,12 +47,10 @@ function placard(scene, x, y, z, rot, w, h, title, sub, accent) {
   c.fillRect(0, 0, 1024, 256);
   c.fillStyle = accent;
   c.fillRect(0, 0, 18, 256);
-  c.fillRect(43, 183, 938, 3);
+  c.fillRect(43, 190, 938, 5);
   c.font = '900 126px sans-serif';
   c.fillText(title, 38, 149, 920);
-  c.font = 'bold 29px monospace';
-  c.fillText(sub, 45, 231, 890);
-  for (let i = 0; i < 12; i++) c.fillRect(902 + i * 7, 199, 2 + (i % 3), 32);
+
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
@@ -189,20 +187,8 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       s > 0 ? Math.PI : 0,
       3.6,
       0.56,
-      s < 0 ? 'WINDER / A' : 'CONTROL / B',
+      s < 0 ? 'WINDER' : 'CONTROL',
       'SWITCH HOUSE     11 kV',
-      badge,
-    );
-    sign(
-      scene,
-      s * 9.57,
-      1.55,
-      s * 10.75,
-      (-s * Math.PI) / 2,
-      2.28,
-      0.95,
-      s < 0 ? 'A • 070' : 'B • 024',
-      'FIELD     /     AMPLITUDE',
       badge,
     );
     for (const e of [-1, 1]) {
@@ -222,7 +208,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       (-s * Math.PI) / 2,
       9,
       2.25,
-      s === -1 ? '01 / COILS' : '02 / LIFT',
+      s === -1 ? 'COILS' : 'LIFT',
       s === -1 ? 'MAGNETIC FREIGHT   :   WINDING HALL' : 'MAGNETIC FREIGHT   :   TRANSFER DECK',
       s === -1 ? '#ffbb71' : '#a1efec',
     );
@@ -283,7 +269,6 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       bar(0x355568, x - 1.484, 8.12, z + j * 0.63, 0.075, 2.48, 0.49);
       glow(icy, x - 1.528, 7.26, z + j * 0.63, 0.015, 0.19, 0.38);
     }
-    sign(scene, x - 1.534, 8.68, z, -Math.PI / 2, 2.32, 0.66, s < 0 ? 'L • 24' : 'L • 37', 'MFX    /    OXIDE', '#e0ebe2');
     const wx = -19.48;
     for (const dz of [-0.64, 0.64]) {
       add(pipe, copper, wx, 7.55, s * 8.65 + dz, 1.0, 3.11, 1.0);

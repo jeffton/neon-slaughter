@@ -91,8 +91,8 @@ footer .weapon {
   display: grid;
   place-items: center;
   background:
-    linear-gradient(115deg, rgba(17, 9, 37, 0.95), rgba(35, 14, 53, 0.65)),
-    radial-gradient(circle at 80% 30%, #a54f44, #100c20);
+    linear-gradient(115deg, rgba(13, 12, 21, 0.96), rgba(25, 19, 29, 0.84)),
+    radial-gradient(circle at 80% 30%, #792b38, #100c20);
   padding: 24px;
 }
 #overlay.hidden {
