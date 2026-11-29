@@ -19,7 +19,7 @@ async function verify(path, file) {
         assert.match(response.headers.get('content-type'), /^text\/html/);
         const route = process.argv[5];
         if (route) {
-            assert.equal(response.headers.get('x-arcspool-route'), route === 'neonslaughter' ? route : null);
+            assert.equal(response.headers.get('x-arcspool-route'), route.startsWith('neonslaughter') ? route : null);
             assert.equal(response.headers.get('x-bruiseworks-route'), route === 'bruiseworks' ? 'current' : null);
         }
     }
@@ -57,7 +57,7 @@ async function verifyAdmission() {
     }
 }
 
-async function verifyUpgradeRoute() {
+async function verifyUpgradeRoute(expectedStatus = 400) {
     const request = origin.protocol === 'https:' ? httpsRequest : httpRequest;
     await new Promise((resolve, reject) => {
         const probe = request(new URL('/socket', origin), {
@@ -65,14 +65,21 @@ async function verifyUpgradeRoute() {
             headers: { Connection: 'Upgrade', Upgrade: 'websocket', Origin: origin.origin },
         }, async (response) => {
             try {
-                assert.equal(response.statusCode, 400);
+                assert.equal(response.statusCode, expectedStatus);
+                assert.equal(response.headers.location, undefined);
                 const chunks = [];
                 for await (const chunk of response) chunks.push(chunk);
-                assert.equal(Buffer.concat(chunks).toString(), 'Missing or invalid Sec-WebSocket-Key header');
+                if (expectedStatus === 400) {
+                    assert.equal(Buffer.concat(chunks).toString(), 'Missing or invalid Sec-WebSocket-Key header');
+                }
                 resolve();
             } catch (error) {
                 reject(error);
             }
+        });
+        probe.on('upgrade', (_response, socket) => {
+            socket.destroy();
+            reject(new Error('Unexpected WebSocket admission'));
         });
         probe.on('error', reject).end();
     });
@@ -87,8 +94,35 @@ async function verifyPaused() {
     await response.body.cancel();
 }
 
+async function verifyRetired() {
+    for (const path of ['/', '/socket', '/assets/retirement-probe.js', '/arbitrary/path?retired=yes']) {
+        const response = await fetch(new URL(path, origin), {
+            redirect: 'manual', signal: AbortSignal.timeout(5000),
+        });
+        assert.equal(response.status, 410, `Retired GET ${path}`);
+        assert.equal(response.headers.get('location'), null);
+        assert.match(response.headers.get('cache-control') ?? '', /\bno-store\b/);
+        await response.body.cancel();
+    }
+    await verifyUpgradeRoute(410);
+}
+
+async function verifyRedirect(secureOrigin) {
+    const path = '/arbitrary/path?secure=yes';
+    const response = await fetch(new URL(path, origin), {
+        redirect: 'manual', signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 301);
+    assert.equal(response.headers.get('location'), new URL(path, secureOrigin).href);
+    await response.body.cancel();
+}
+
 if (process.argv[3] === '--upgrade-only') {
     await verifyUpgradeRoute();
+} else if (process.argv[3] === '--retired') {
+    await verifyRetired();
+} else if (process.argv[3] === '--redirect') {
+    await verifyRedirect(process.argv[4]);
 } else {
     await verifyAssets();
     if (process.argv[3] === '--gated') await verifyPaused();

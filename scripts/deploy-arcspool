@@ -7,7 +7,8 @@ unit_path=/etc/systemd/system/$unit
 hostname=neonslaughter.roybot.se
 bruiseworks=bruiseworks.roybot.se
 legacy=arcspool.roybot.se
-public_hosts=("$hostname" "$bruiseworks" "$legacy")
+retired_hosts=("$bruiseworks" "$legacy")
+route=neonslaughter-only
 site=/etc/nginx/sites-available/$legacy
 enabled=/etc/nginx/sites-enabled/$legacy
 local_origin=http://127.0.0.1:3161
@@ -24,8 +25,8 @@ gated_vhost=''
 client_pid=''
 client_runtime=''
 replace_site=no
-prior_route=neonslaughter
-prior_hosts=("${public_hosts[@]}")
+prior_route=$route
+prior_hosts=("$hostname")
 
 stage_release() {
     local repo rev stage
@@ -113,7 +114,7 @@ restart_runtime() {
 }
 
 restore_runtime() {
-    local old_release=$root/$previous domain
+    local old_release=$root/$previous
     if [[ $runtime_changed == yes ]]; then
         pause_vhost "$old_release/ops/arcspool.nginx" || return 1
         if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
@@ -121,9 +122,7 @@ restore_runtime() {
     fi
     if [[ $vhost_replaced == yes ]]; then reload_vhost "$old_release/ops/arcspool.nginx" || return 1; fi
     if [[ $runtime_changed == no ]]; then verify_running "$client_pid" "$client_runtime" || return 1; fi
-    for domain in "${prior_hosts[@]}"; do
-        public_smoke "$new_release" "$domain" --no-admission "$old_release/dist" "$prior_route" || return 1
-    done
+    verify_rollback "$old_release"
 }
 
 finish_runtime() {
@@ -131,7 +130,7 @@ finish_runtime() {
 }
 
 restore_routing() {
-    local failed=0 domain
+    local failed=0
     if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
     if [[ -n $previous ]]; then
         point_current "$previous" || return 1
@@ -141,9 +140,7 @@ restore_routing() {
         fi
         if [[ $service_start_attempted == yes ]]; then systemctl restart "$unit" || return 1; fi
         if [[ $client_only == yes ]]; then
-            for domain in "${prior_hosts[@]}"; do
-                public_smoke "$new_release" "$domain" --no-admission "$root/$previous/dist" "$prior_route" || return 1
-            done
+            verify_rollback "$root/$previous" || return 1
             verify_running "$client_pid" "$client_runtime" || return 1
         fi
         return 0
@@ -191,14 +188,48 @@ rollback() {
     exit "$status"
 }
 
-public_smoke() {
-    local release=$1 domain=$2 delay
+probe_origin() {
+    local release=$1 origin=$2 delay
     shift 2
     for delay in 0 1 2 4; do
         sleep "$delay"
-        if runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "https://$domain" "$@"; then return 0; fi
+        if runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "$origin" "$@"; then return 0; fi
     done
     return 1
+}
+
+public_smoke() {
+    local release=$1 domain=$2
+    shift 2
+    probe_origin "$release" "https://$domain" "$@"
+}
+
+verify_redirect() {
+    local release=$1 domain=$2
+    probe_origin "$release" "http://$domain" --redirect "https://$domain"
+}
+
+verify_retirement() {
+    local release=$1 domain
+    for domain in "${retired_hosts[@]}"; do
+        probe_origin "$release" "http://$domain" --retired || return 1
+        public_smoke "$release" "$domain" --retired || return 1
+    done
+}
+
+verify_rollback() {
+    local old_release=$1 domain
+    for domain in "${prior_hosts[@]}"; do
+        public_smoke "$new_release" "$domain" --no-admission "$old_release/dist" "$prior_route" || return 1
+        verify_redirect "$new_release" "$domain" || return 1
+    done
+    if [[ $prior_route == "$route" ]]; then verify_retirement "$new_release"; fi
+}
+
+verify_public() {
+    local release=$1 mode=$2
+    public_smoke "$release" "$hostname" "$mode" "$release/dist" "$route" &&
+        verify_redirect "$release" "$hostname" && verify_retirement "$release"
 }
 
 main_pid() {
@@ -228,18 +259,14 @@ activate_runtime() {
     restart_runtime "$release"
     point_current "releases/${release##*/}"
     pause_vhost "$release/ops/arcspool.nginx"
-    for domain in "${public_hosts[@]}"; do
-        public_smoke "$release" "$domain" --gated "$release/dist" neonslaughter
-    done
+    verify_public "$release" --gated
     reload_vhost "$release/ops/arcspool.nginx"
-    for domain in "${public_hosts[@]}"; do
-        public_smoke "$release" "$domain" --no-admission "$release/dist" neonslaughter
-    done
+    verify_public "$release" --no-admission
     finish_runtime
 }
 
 activate() {
-    local stage rev release path unit_digest site_digest pid domain
+    local stage rev release path unit_digest site_digest pid
     [[ $EUID == 0 ]] || { echo 'Run activate with sudo.' >&2; exit 1; }
     stage=$(realpath -- "$1")
     [[ $stage =~ ^/var/tmp/arcspool-stage\.[[:alnum:]]{8}$ ]]
@@ -283,7 +310,10 @@ activate() {
                 if grep -Fq 'add_header X-Bruiseworks-Route current;' "$site"; then
                     prior_route=bruiseworks
                     prior_hosts=("$bruiseworks" "$legacy")
-                elif ! grep -Fq 'add_header X-Arcspool-Route neonslaughter;' "$site"; then
+                elif grep -Fq 'add_header X-Arcspool-Route neonslaughter;' "$site"; then
+                    prior_route=neonslaughter
+                    prior_hosts=("$hostname" "$bruiseworks" "$legacy")
+                elif ! grep -Fq "add_header X-Arcspool-Route $route;" "$site"; then
                     prior_route=legacy
                     prior_hosts=("$legacy")
                 fi
@@ -379,14 +409,12 @@ activate() {
         nginx_reloaded=yes
         systemctl reload nginx
     fi
-    for domain in "${public_hosts[@]}"; do
-        if [[ $client_only == yes ]]; then
-            public_smoke "$release" "$domain" --no-admission "$release/dist" neonslaughter
-        else
-            public_smoke "$release" "$domain" --admission "$release/dist" neonslaughter
-        fi
-    done
-    if [[ $client_only == yes ]]; then verify_running "$client_pid" "$client_runtime"; fi
+    if [[ $client_only == yes ]]; then
+        verify_public "$release" --no-admission
+        verify_running "$client_pid" "$client_runtime"
+    else
+        verify_public "$release" --admission
+    fi
     if [[ -z $previous ]]; then systemctl enable "$unit"; fi
     trap - EXIT
     printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"
