@@ -370,9 +370,9 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     bar(beam, s * 3.36, 10.8, 0, 0.65, 4.25, 0.55);
   }
   const scanlines = [];
-  for (const z of [-8.4, 8.4]) {
-    for (const [shift, y, color, core] of [[-0.35, 7.33, plasma, frost], [0.40, 7.69, orchid, 0xf3d7ff]]) {
-      const lineZ = z + shift;
+  for (const side of [-1, 1]) {
+    for (const [distance, y, color, core] of [[8.95, 7.33, plasma, frost], [9.70, 7.69, orchid, 0xf3d7ff]]) {
+      const lineZ = side * distance;
       scanlines.push({ y, z: lineZ });
       for (const s of [-1, 1]) {
         bar(beam, s * 19.53, y, lineZ, 0.70, 0.79, 0.62);
