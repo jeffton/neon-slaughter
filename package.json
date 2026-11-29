@@ -1,0 +1,19 @@
+{
+  "name": "arcspool",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "start": "node server/main.js",
+    "test": "node --test",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "three": "0.187.0",
+    "ws": "8.23.1"
+  },
+  "devDependencies": {
+    "vite": "8.4.0"
+  }
+}
