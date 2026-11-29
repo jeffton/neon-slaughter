@@ -1,3 +1,5 @@
+import { COMBAT_WINDOW } from "./combat-events.js";
+
 const urls = import.meta.glob("./assets/audio/*.wav", {
   eager: true,
   import: "default",
@@ -87,7 +89,7 @@ export function createAudio() {
       await ctx.resume();
       const shot = pendingShot;
       pendingShot = undefined;
-      if (shot && performance.now() - shot.at < clips.get(shot.weapon).duration * 1000)
+      if (shot && performance.now() - shot.at < COMBAT_WINDOW * 1000)
         play(shot.weapon);
       await bed;
       if (!ambience && !muted && !document.hidden) ambience = play("exchange", undefined, 0, true);

@@ -1,5 +1,5 @@
 // Don't replay combat older than the longest HUD wound animation.
-const COMBAT_WINDOW = 0.9;
+export const COMBAT_WINDOW = 0.9;
 
 export function createCombatEvents(now = () => performance.now()) {
   let latestId = 0;
