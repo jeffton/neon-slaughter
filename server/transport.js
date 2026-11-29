@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
-import { INACTIVE_CLOSE } from '../shared/session.js';
+import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
 import { WALK_DEAD_ZONE } from '../shared/motion.js';
 
 const MATCH_SEATS = 64;
@@ -11,7 +11,6 @@ const SNAPSHOT_EVERY = 2;
 const PING_MS = 2000;
 const HEARTBEAT_MS = 15_000;
 const MAX_PACKET_BYTES = 512;
-const INACTIVE_MS = 60_000;
 const AIM_ACTIVITY_RAD = 0.012;
 
 function recordActivity(peer, command, now) {

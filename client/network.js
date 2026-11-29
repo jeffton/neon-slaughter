@@ -1,5 +1,5 @@
 import { DT, move } from '../shared/motion.js';
-import { INACTIVE_CLOSE } from '../shared/session.js';
+import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
 
 const FRAME_HISTORY = 0.35;
 const INTERPOLATION_DELAY = 0.10;
@@ -27,6 +27,9 @@ function lerpPose(a, b, alpha) {
 
 export function createNetwork({ url, onState, onStatus } = {}) {
   const endpoint = url ?? new URL('/socket', location.href.replace(/^http/, 'ws'));
+  const visibility = globalThis.document;
+  let hiddenAt = visibility?.hidden ? Date.now() : undefined;
+  let resumePingAfter;
   let id = null;
   let latency = null;
   let socket;
@@ -39,6 +42,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   let nextInputAt = -Infinity;
   let pingSeq = 0;
   let pingSent;
+  let lastStateAt;
   let predicted;
   let movement;
   let correction;
@@ -114,22 +118,67 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     onState?.(state);
   }
 
+  function cancelReconnect() {
+    clearTimeout(reconnect);
+    reconnect = undefined;
+  }
+
+  function awayTooLong() {
+    return resumePingAfter !== undefined || (hiddenAt !== undefined && Date.now() - hiddenAt >= INACTIVE_MS);
+  }
+
+  function inactive() {
+    closed = true;
+    cancelReconnect();
+    visibility?.removeEventListener('visibilitychange', visibilityChanged);
+    onStatus?.('inactive');
+  }
+
+  function scheduleReconnect() {
+    if (closed || reconnect) return;
+    if (awayTooLong()) return inactive();
+    if (visibility?.hidden) return;
+    const delay = full ? FULL_RETRY_MS + (2 * Math.random() - 1) * FULL_RETRY_JITTER_MS : retry;
+    reconnect = setTimeout(() => {
+      reconnect = undefined;
+      if (awayTooLong()) inactive();
+      else if (!visibility?.hidden) connect();
+    }, delay);
+    if (!full) retry = Math.min(MAX_RECONNECT_MS, retry * 2);
+  }
+
   function disconnect(ws, code) {
     if (socket !== ws || closed) return;
     socket = undefined;
     reset();
-    if (code === INACTIVE_CLOSE) {
-      closed = true;
-      onStatus?.('inactive');
-      return;
-    }
+    if (code === INACTIVE_CLOSE || awayTooLong()) return inactive();
     const wasFull = full;
     full = code === 1013;
     if (!full || !wasFull) onStatus?.(full ? 'full' : 'disconnected');
-    if (closed) return;
-    const delay = full ? FULL_RETRY_MS + (2 * Math.random() - 1) * FULL_RETRY_JITTER_MS : retry;
-    reconnect = setTimeout(connect, delay);
-    if (!full) retry = Math.min(MAX_RECONNECT_MS, retry * 2);
+    scheduleReconnect();
+  }
+
+  function ping(ws) {
+    if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount) return;
+    pingSent = { n: ++pingSeq, at: performance.now() };
+    ws.send(JSON.stringify({ t: 'ping', n: pingSent.n }));
+  }
+
+  function visibilityChanged() {
+    if (visibility.hidden) {
+      hiddenAt ??= Date.now();
+      cancelReconnect();
+      return;
+    }
+    if (hiddenAt !== undefined && Date.now() - hiddenAt >= INACTIVE_MS) {
+      resumePingAfter = pingSeq;
+      if (socket) {
+        lastStateAt = performance.now();
+        ping(socket);
+      }
+    }
+    hiddenAt = undefined;
+    if (!socket) scheduleReconnect();
   }
 
   function connect() {
@@ -137,21 +186,17 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     if (!full) onStatus?.('connecting');
     if (closed) return;
     const ws = socket = new WebSocket(endpoint);
-    let lastStateAt = performance.now();
+    lastStateAt = performance.now();
     let waitingForClose = false;
-    const ping = () => {
-      if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount) return;
-      pingSent = { n: ++pingSeq, at: performance.now() };
-      ws.send(JSON.stringify({ t: 'ping', n: pingSent.n }));
-    };
     pingTimer = setInterval(() => {
+      if (visibility?.hidden) return;
       if (waitingForClose) disconnect(ws);
       else if (performance.now() - lastStateAt >= SNAPSHOT_TIMEOUT_MS) {
         waitingForClose = true;
         ws.close(4000, 'Snapshot timeout');
-      } else ping();
+      } else ping(ws);
     }, PING_MS);
-    ws.addEventListener('open', ping);
+    ws.addEventListener('open', () => ping(ws));
     ws.addEventListener('message', ({ data }) => {
       if (closed || socket !== ws) return;
       const now = performance.now();
@@ -162,6 +207,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         receiveState(message, now);
       }
       else if (message.t === 'pong' && message.n === pingSent?.n) {
+        if (resumePingAfter !== undefined && message.n > resumePingAfter) resumePingAfter = undefined;
         const rtt = now - pingSent.at;
         latency = Math.round(latency === null ? rtt : mix(latency, rtt, 0.25));
       }
@@ -206,6 +252,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     return { ...latest, players, projectiles };
   }
 
+  visibility?.addEventListener('visibilitychange', visibilityChanged);
   connect();
   return {
     get id() { return id; },
@@ -249,7 +296,8 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     sample,
     close() {
       closed = true;
-      clearTimeout(reconnect);
+      cancelReconnect();
+      visibility?.removeEventListener('visibilitychange', visibilityChanged);
       reset();
       socket?.close();
     },

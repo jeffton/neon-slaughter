@@ -197,6 +197,101 @@ test('watchdog gives a queued AFK close priority but reconnects when no close ar
   assert.deepEqual(statuses.slice(2), ['connecting', 'disconnected', 'connecting']);
 });
 
+test('hidden sessions never rejoin after a minute unless the original socket proves it survived', (t) => {
+  const sockets = [];
+  const timers = new Map();
+  let serial = 0;
+  let wall = 0;
+  let monotonic = 0;
+  let watchdog;
+  const document = Object.assign(new EventTarget(), { hidden: false });
+  class FakeSocket extends EventTarget {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    constructor() { super(); sockets.push(this); }
+    send(value) { this.sent.push(JSON.parse(value)); }
+    close() { this.closed = true; }
+    cut() { this.dispatchEvent(new CloseEvent('close', { code: 1006 })); }
+    pong(n) {
+      this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ t: 'pong', n }) }));
+    }
+  }
+  t.mock.property(globalThis, 'WebSocket', FakeSocket);
+  globalThis.document = document;
+  t.after(() => { delete globalThis.document; });
+  t.mock.method(Date, 'now', () => wall);
+  t.mock.method(performance, 'now', () => monotonic);
+  t.mock.method(globalThis, 'setInterval', fn => { watchdog = fn; });
+  t.mock.method(globalThis, 'setTimeout', fn => { timers.set(++serial, fn); return serial; });
+  t.mock.method(globalThis, 'clearTimeout', handle => { timers.delete(handle); });
+  const visible = value => {
+    document.hidden = !value;
+    document.dispatchEvent(new Event('visibilitychange'));
+  };
+  const open = () => {
+    const status = [];
+    const client = createNetwork({ url: 'ws://fixture', onStatus: value => status.push(value) });
+    const socket = sockets.at(-1);
+    socket.dispatchEvent(new Event('open'));
+    return { client, socket, status };
+  };
+  const tickRetry = () => {
+    const [id, run] = timers.entries().next().value;
+    timers.delete(id);
+    run();
+  };
+
+  const elapsedBeforeClose = open();
+  visible(false);
+  wall += 60_000;
+  visible(true);
+  elapsedBeforeClose.socket.pong(elapsedBeforeClose.socket.sent[0].n);
+  elapsedBeforeClose.socket.cut();
+  assert.deepEqual(elapsedBeforeClose.status, ['connecting', 'inactive']);
+  assert.equal(timers.size, 0);
+  elapsedBeforeClose.client.close();
+
+  const closeWhileHidden = open();
+  visible(false);
+  wall += 15_000;
+  closeWhileHidden.socket.cut();
+  assert.equal(timers.size, 0, 'a lost hidden socket does not reconnect unattended');
+  wall += 45_000;
+  visible(true);
+  assert.deepEqual(closeWhileHidden.status, ['connecting', 'disconnected', 'inactive']);
+  assert.equal(timers.size, 0);
+  closeWhileHidden.client.close();
+
+  const brief = open();
+  brief.socket.cut();
+  const delayedRetry = timers.values().next().value;
+  visible(false);
+  wall += 20_000;
+  const beforeRetry = sockets.length;
+  delayedRetry();
+  assert.equal(sockets.length, beforeRetry, 'a queued retry cannot run while hidden');
+  visible(true);
+  tickRetry();
+  assert.deepEqual(brief.status, ['connecting', 'disconnected', 'connecting']);
+  brief.client.close();
+
+  const survived = open();
+  visible(false);
+  wall += 60_000;
+  monotonic += 60_000;
+  watchdog();
+  visible(true);
+  watchdog();
+  assert.notEqual(survived.socket.closed, true, 'slow watchdog gives the original socket time to answer');
+  survived.socket.pong(survived.socket.sent.at(-1).n);
+  wall += 60_000;
+  survived.socket.cut();
+  tickRetry();
+  assert.deepEqual(survived.status, ['connecting', 'disconnected', 'connecting']);
+  survived.client.close();
+});
+
 test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
   const arena = {
     boxes: [box(0, -0.5, 0, 30, 1, 30), box(0, 1.5, 0, 0.5, 3, 2)],
