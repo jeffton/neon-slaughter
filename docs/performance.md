@@ -8,5 +8,11 @@
 | 2 | 0.16 ms | 33 kB/s |
 | 8 | 0.80 ms | 114 kB/s |
 | 16 | 2.03 ms | 222 kB/s |
+| 32 | 6.56 ms | 442 kB/s |
+| 48 | 9.57 ms | 664 kB/s |
+| 64 | 12.03 ms | 887 kB/s |
+| 72 | **22.90 ms** | 999 kB/s |
+| 80 | **97.91 ms** | 1,113 kB/s |
+| 96 | **233.40 ms** | 1,341 kB/s |
 
-Measured on the deployment VPS, at revision `fd5253c` with the integrated live-input and wire-serialization code. At 16 humans, that traffic corresponds to about 28.5 Mbit/s of aggregate application payload. The simulation has a 16.67 ms tick budget. These numbers are neither client frame rates nor a promise of Internet latency.
+Measured on the shared deployment VPS. Run `node scripts/profile-simulation.js 32 48 64 72 80 96` to probe larger rosters. At 64 humans the simulation met its 16.67 ms tick budget at p99; at 72, 80 and 96 it missed. Admission is limited to the highest tested roster that met the deadline, and a full arena explicitly reports its status while a client waits. These are simulation timings, not client frame rates or Internet latency.
