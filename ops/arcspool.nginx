@@ -36,7 +36,7 @@ server {
     }
 
     location /assets/ {
-        try_files $uri @running_release_assets;
+        try_files $uri @asset_history;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
@@ -45,7 +45,9 @@ server {
         add_header Cache-Control no-cache;
     }
 
-    location @running_release_assets {
-        proxy_pass http://127.0.0.1:3161;
+    location @asset_history {
+        root /var/www/arcspool/asset-history;
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable";
     }
 }

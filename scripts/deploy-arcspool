@@ -19,6 +19,7 @@ client_only=no
 client_pid=''
 client_runtime=''
 replace_site=no
+prior_route=current
 
 stage_release() {
     local repo rev stage
@@ -44,6 +45,22 @@ point_current() {
     ln -s -- "$1" "$root/.current-next" && mv -Tf -- "$root/.current-next" "$root/current"
 }
 
+check_assets() (
+    local asset stored
+    shopt -s globstar nullglob
+    cd "$1/dist"
+    for asset in assets/**/*; do
+        [[ -f $asset ]] || continue
+        stored=$root/asset-history/$asset
+        if [[ -e $stored ]]; then
+            cmp "$asset" "$stored"
+        elif [[ $2 == retain ]]; then
+            install -d -m 0755 "${stored%/*}"
+            ln -- "$asset" "$stored"
+        fi
+    done
+)
+
 replace_vhost() {
     local next status=0
     next=$(mktemp "$site.next.XXXXXXXX") || return 1
@@ -63,11 +80,9 @@ restore_routing() {
         fi
         if [[ $service_start_attempted == yes ]]; then systemctl restart "$unit" || return 1; fi
         if [[ $client_only == yes ]]; then
-            local route=current
-            if [[ $replace_site == yes ]]; then route=legacy; fi
-            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" "$route" || return 1
-            if [[ $replace_site == no ]]; then
-                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" "$route" || return 1
+            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" "$prior_route" || return 1
+            if [[ $prior_route == current ]]; then
+                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" "$prior_route" || return 1
             fi
             verify_running "$client_pid" "$client_runtime" || return 1
         fi
@@ -160,17 +175,17 @@ activate() {
             client_pid=$(main_pid)
             [[ $client_pid =~ ^[1-9][0-9]*$ ]]
             client_runtime=$(readlink -- "/proc/$client_pid/cwd")
-            if [[ $client_runtime != "$root/$previous" ]]; then
-                printf 'Existing browser-only update is ahead of the running release. Use a server release to retire it.\n' >&2
+            if [[ ! $client_runtime =~ ^"$root"/releases/[a-f0-9]{40}$ ||
+                $(realpath -e -- "$root/releases") != "$root/releases" ||
+                ! -O $root || ! -O $root/releases || ! -O $client_runtime ||
+                $(<"$client_runtime/REVISION") != "${client_runtime##*/}" ]]; then
+                printf 'Running ARC SPOOL process is not in an installed release: %s\n' "$client_runtime" >&2
                 return 1
             fi
-            diff -qr "$client_runtime/server" "$stage/server"
-            diff -qr "$client_runtime/shared" "$stage/shared"
-            cmp "$client_runtime/package-lock.json" "$stage/package-lock.json"
-            cmp "$client_runtime/package.json" "$stage/package.json"
             if ! cmp -s "$stage/ops/arcspool.nginx" "$site"; then
                 cmp "$root/$previous/ops/arcspool.nginx" "$site"
                 replace_site=yes
+                if ! grep -Fq 'add_header X-Bruiseworks-Route current;' "$site"; then prior_route=legacy; fi
             fi
         else
             cmp "$stage/ops/arcspool.nginx" "$site"
@@ -191,6 +206,19 @@ activate() {
     chmod -R a+rX,go-w "$release"
     printf '%s  %s\n' "$unit_digest" "$release/ops/arcspool.service" \
         "$site_digest" "$release/ops/arcspool.nginx" | sha256sum --check --status
+
+    if [[ $client_only == yes ]]; then
+        diff -qr "$client_runtime/server" "$release/server"
+        diff -qr "$client_runtime/shared" "$release/shared"
+        cmp "$client_runtime/package-lock.json" "$release/package-lock.json"
+        cmp "$client_runtime/package.json" "$release/package.json"
+    fi
+    if [[ -n $previous ]]; then check_assets "$root/$previous" retain; fi
+    if [[ $replace_site == yes && $client_runtime != "$root/$previous" ]]; then
+        check_assets "$client_runtime" retain
+    fi
+    check_assets "$release" compare
+    check_assets "$release" retain
 
     routing_changed=yes
     if [[ -z $previous ]]; then
