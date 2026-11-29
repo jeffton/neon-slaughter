@@ -76,6 +76,7 @@ const fireRates = Object.fromEntries(
   Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]),
 );
 const overlay = document.querySelector("#overlay");
+const startButton = document.querySelector("#start");
 const notice = document.querySelector("#notice");
 const crosshair = document.querySelector("#crosshair");
 const killsLabel = document.querySelector("#kills");
@@ -104,7 +105,7 @@ function disconnect() {
   input.clear();
   document.exitPointerLock?.();
   overlay.classList.remove("hidden", "playing");
-  document.querySelector("#start").textContent = "PLAY";
+  startButton.textContent = "PLAY";
   for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
   authoritativeLife = undefined;
@@ -183,7 +184,9 @@ function enter(pointer = true) {
   input.start(pointer);
   overlay.classList.add("hidden", "playing");
 }
-document.querySelector("#start").onclick = () => enter(true);
+overlay.addEventListener("click", (e) => {
+  if (e.target === startButton || (net && overlay.classList.contains("playing"))) enter();
+});
 const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
 function invertPreference(value) {
@@ -212,7 +215,10 @@ document.addEventListener("visibilitychange", () => {
   } else if (net && overlay.classList.contains("hidden")) audio.start();
 });
 addEventListener("keydown", (e) => {
-  if (e.code === "Escape" && net) disconnect();
+  if (e.code === "Escape" && !e.repeat && net) {
+    if (document.pointerLockElement) document.exitPointerLock();
+    else disconnect();
+  }
   if (e.code === "KeyM" && !e.repeat && overlay.classList.contains("hidden")) audio.toggleMute();
 });
 document.addEventListener("pointerlockchange", () => {
@@ -228,7 +234,7 @@ document.addEventListener("pointerlockchange", () => {
     combatEvents.discard();
     audio.suspend();
     overlay.classList.remove("hidden");
-    document.querySelector("#start").textContent = "RESUME";
+    startButton.textContent = "RESUME";
   }
 });
 addEventListener("resize", () => {
@@ -400,7 +406,6 @@ function frame(now) {
     redrawMenu = false;
   }
 }
-const startButton = document.querySelector("#start");
 startButton.textContent = "PLAY";
 startButton.disabled = false;
 requestAnimationFrame(frame);
