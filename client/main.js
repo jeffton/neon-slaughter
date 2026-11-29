@@ -223,4 +223,7 @@ function frame(now) {
   kick = Math.max(0, kick - dt * 5);
   renderer.render(scene, camera);
 }
+const startButton = document.querySelector("#start");
+startButton.innerHTML = "ENTER THE EXCHANGE <span>↗</span>";
+startButton.disabled = false;
 requestAnimationFrame(frame);

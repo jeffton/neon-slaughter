@@ -1,1 +1,60 @@
-<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"><meta name="theme-color" content="#100c20"><title>ARC SPOOL</title><link rel="stylesheet" href="/client/style.css"></head><body><div id="game"></div><div id="hud"><header><div class="brand">ARC <b>SPOOL</b><small>FREIGHT EXCHANGE // 07</small></div><div id="score">0 <span>FRAGS</span></div></header><div id="crosshair"></div><div id="notice"></div><footer><div><small>INTEGRITY</small><strong id="health">100</strong></div><div class="weapon"><small>LOADED</small><strong id="weapon">INK</strong></div></footer><div id="touch"><div id="stick"><i></i></div><button id="jump">↑</button><button id="fire">FIRE</button></div></div><div id="overlay"><div class="intro"><div class="eyebrow">DECOMMISSIONED FREIGHT EXCHANGE / 07</div><h1>ARC<br><em>SPOOL</em></h1><p>Leave your mark.</p><button id="start">ENTER THE EXCHANGE <span>↗</span></button><small>WASD MOVE &nbsp; / &nbsp; MOUSE AIM &nbsp; / &nbsp; CLICK FIRE &nbsp; / &nbsp; SPACE JUMP</small></div></div><script type="module" src="/client/main.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#100c20" />
+    <title>ARC SPOOL</title>
+    <link rel="stylesheet" href="/client/style.css" />
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="hud">
+      <header>
+        <div class="brand">
+          ARC <b>SPOOL</b><small>FREIGHT EXCHANGE // 07</small>
+        </div>
+        <div id="score">0 <span>FRAGS</span></div>
+      </header>
+      <div id="crosshair"></div>
+      <div id="notice"></div>
+      <footer>
+        <div><small>INTEGRITY</small><strong id="health">100</strong></div>
+        <div class="weapon">
+          <small>LOADED</small><strong id="weapon">INK</strong>
+        </div>
+      </footer>
+      <div id="touch">
+        <div id="stick"><i></i></div>
+        <button id="jump">↑</button><button id="fire">FIRE</button>
+      </div>
+    </div>
+    <div id="overlay">
+      <div class="intro">
+        <div class="eyebrow">DECOMMISSIONED FREIGHT EXCHANGE / 07</div>
+        <h1>ARC<br /><em>SPOOL</em></h1>
+        <p>Leave your mark.</p>
+        <button id="start" disabled>LOADING THE EXCHANGE</button
+        ><small
+          >WASD MOVE &nbsp; / &nbsp; MOUSE AIM &nbsp; / &nbsp; CLICK FIRE &nbsp;
+          / &nbsp; SPACE JUMP</small
+        >
+        <p id="startup-error" role="alert" hidden></p>
+      </div>
+    </div>
+    <script type="module">
+      try {
+        await import("/client/main.js");
+      } catch (error) {
+        console.error("ARC SPOOL startup failed:", error);
+        document.querySelector("#start").textContent = "UNAVAILABLE";
+        const message = document.querySelector("#startup-error");
+        message.textContent = `Could not load the exchange: ${error.message}`;
+        message.hidden = false;
+      }
+    </script>
+  </body>
+</html>
