@@ -210,9 +210,6 @@ button {
   height: 52px;
   font-size: 24px;
 }
-.touch-hint {
-  display: none;
-}
 #crosshair.hit,
 #crosshair.kill {
   animation: hit 0.25s ease-out;
@@ -232,12 +229,8 @@ button {
 }
 
 @media (pointer: coarse) {
-  #touch,
-  .touch-hint {
+  #touch {
     display: block;
-  }
-  .desktop-hint {
-    display: none;
   }
   #hud {
     padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right))
@@ -306,25 +299,6 @@ button {
   }
 }
 
-#mute {
-  display: block;
-  border: 0;
-  background: transparent;
-  color: #ffb750;
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 0.14em;
-  padding: 8px 0;
-}
-#mute:focus-visible {
-  outline: 2px solid #ffb750;
-}
-
-.start-options {
-  display: flex;
-  align-items: center;
-  gap: 22px;
-}
 .invert-option {
   display: inline-flex;
   align-items: center;
@@ -342,7 +316,6 @@ button {
   accent-color: var(--ice);
 }
 #overlay.playing h1,
-#overlay.playing .intro small,
 #overlay.playing .invert-option {
   display: none;
 }
@@ -396,17 +369,6 @@ button {
 #start:focus-visible {
   outline: 3px solid white;
   outline-offset: 4px;
-}
-.intro small {
-  color: #d6e8f4;
-  line-height: 1.7;
-  letter-spacing: 0.08em;
-}
-#mute {
-  color: var(--ice);
-}
-#mute[aria-pressed="true"] {
-  color: #b4bccd;
 }
 @media (pointer: coarse) and (orientation: landscape) {
   #overlay {

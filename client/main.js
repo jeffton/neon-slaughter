@@ -188,13 +188,6 @@ function enter(pointer = true) {
   overlay.classList.add("hidden", "playing");
 }
 document.querySelector("#start").onclick = () => enter(true);
-const muteButton = document.querySelector("#mute");
-function toggleMute() {
-  const muted = audio.toggleMute();
-  muteButton.textContent = muted ? "SOUND OFF" : "SOUND ON";
-  muteButton.setAttribute("aria-pressed", String(muted));
-}
-muteButton.onclick = toggleMute;
 const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
 function invertPreference(value) {
@@ -224,7 +217,7 @@ document.addEventListener("visibilitychange", () => {
 });
 addEventListener("keydown", (e) => {
   if (e.code === "Escape" && net) disconnect();
-  if (e.code === "KeyM" && !e.repeat) toggleMute();
+  if (e.code === "KeyM" && !e.repeat && overlay.classList.contains("hidden")) audio.toggleMute();
 });
 document.addEventListener("pointerlockchange", () => {
   if (

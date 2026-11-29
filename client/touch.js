@@ -13,7 +13,7 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
     const dx = e.clientX - finger.startX, dy = e.clientY - finger.startY;
     if (!finger.dragged && Math.hypot(dx, dy) > TAP_SLOP) {
       finger.dragged = true;
-      if (finger.canLook && looking === undefined) looking = e.pointerId;
+      if (looking === undefined) looking = e.pointerId;
     }
     if (looking === e.pointerId) {
       aim(e.clientX - finger.lastX, e.clientY - finger.lastY);
@@ -33,7 +33,7 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
     canvas.setPointerCapture(e.pointerId);
     fingers.set(e.pointerId, {
       startX: e.clientX, startY: e.clientY, lastX: e.clientX, lastY: e.clientY,
-      canLook: e.clientX >= innerWidth / 2, dragged: false,
+      dragged: false,
     });
   });
   canvas.addEventListener('pointermove', e => {
