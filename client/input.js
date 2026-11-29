@@ -1,6 +1,8 @@
+import { bindGamepad } from "./gamepad.js";
 import { bindTouch } from "./touch.js";
 
 export function createInput(canvas) {
+  const gamepad = bindGamepad();
   const keys = new Set();
   let yaw = 0,
     pitch = 0,
@@ -70,34 +72,29 @@ export function createInput(canvas) {
     get angles() {
       return { yaw, pitch };
     },
+    pollGamepad: gamepad.poll,
     sample() {
-      const g = navigator.getGamepads?.()[0],
-        axis = (v) => (Math.abs(v || 0) > 0.14 ? v : 0);
-      if (g) {
-        yaw -= axis(g.axes[2]) * 0.045;
-        pitch = Math.max(
-          -1.45,
-          Math.min(1.45, pitch - axis(g.axes[3]) * 0.035),
-        );
-      }
+      const [walkX = 0, walkY = 0, lookX = 0, lookY = 0, padJump, padFire] = gamepad.controls;
+      yaw -= lookX * 0.045;
+      pitch = Math.max(-1.45, Math.min(1.45, pitch - lookY * 0.035));
       let x =
           tx +
           (keys.has("KeyD") ? 1 : 0) -
           (keys.has("KeyA") ? 1 : 0) +
-          axis(g?.axes[0]),
+          walkX,
         z =
           tz +
           (keys.has("KeyW") ? 1 : 0) -
           (keys.has("KeyS") ? 1 : 0) -
-          axis(g?.axes[1]);
+          walkY;
       const n = Math.max(1, Math.hypot(x, z));
       const result = {
         yaw,
         pitch,
         x: x / n,
         z: z / n,
-        jump: active && (jump || jumpPulse || !!g?.buttons[0]?.pressed),
-        fire: active && (fire || !!g?.buttons[7]?.pressed),
+        jump: active && (jump || jumpPulse || !!padJump),
+        fire: active && (fire || !!padFire),
         firePressed: active && firePulse,
       };
       jumpPulse = firePulse = false;

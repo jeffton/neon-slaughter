@@ -56,8 +56,7 @@ let net,
   lastLife,
   lastDeaths,
   previousPlayers = [],
-  authoritativeLife,
-  gamepadStartHeld = false;
+  authoritativeLife;
 let weapon = "stitch";
 const fireRates = Object.fromEntries(
   Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]),
@@ -174,17 +173,7 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   acc += dt;
-  const gamepad = navigator.getGamepads?.()[0];
-  const startPressed = !!(
-    gamepad?.buttons[0]?.pressed || gamepad?.buttons[9]?.pressed
-  );
-  if (
-    startPressed &&
-    !gamepadStartHeld &&
-    !overlay.classList.contains("hidden")
-  )
-    enter(false);
-  gamepadStartHeld = startPressed;
+  if (input.pollGamepad() && !overlay.classList.contains("hidden")) enter(false);
   while (acc >= 1 / 60) {
     if (net) {
       const command = overlay.classList.contains("hidden")

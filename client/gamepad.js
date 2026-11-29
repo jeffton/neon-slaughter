@@ -1,0 +1,109 @@
+const DEAD_ZONE = 0.14;
+
+function axis(value) {
+  return Math.abs(value) > DEAD_ZONE ? value : 0;
+}
+
+function readControls(pad) {
+  return [
+    axis(pad.axes[0]),
+    axis(pad.axes[1]),
+    axis(pad.axes[2]),
+    axis(pad.axes[3]),
+    Number(!!pad.buttons[0]?.pressed),
+    Number(!!pad.buttons[7]?.pressed),
+    Number(!!pad.buttons[9]?.pressed),
+  ];
+}
+
+function hasNewInput(values, previous) {
+  return values.some((value, i) => value && Math.sign(value) !== Math.sign(previous[i] ?? 0));
+}
+
+export function bindGamepad() {
+  let selected;
+  let pads = new Map();
+  const heldAfterDisconnect = new Map();
+  let focused = true;
+  let rearm = false;
+
+  function suspend() {
+    selected = undefined;
+    pads.clear();
+    rearm = true;
+  }
+
+  addEventListener("blur", () => {
+    focused = false;
+    suspend();
+  });
+  addEventListener("focus", () => {
+    focused = true;
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) suspend();
+  });
+  addEventListener("gamepaddisconnected", ({ gamepad }) => {
+    const { index, id } = gamepad;
+    const previous = pads.get(index);
+    const samePad = previous?.id === id;
+    const values = samePad ? previous.values : readControls(gamepad);
+    heldAfterDisconnect.set(index, { id, signs: values.map(Math.sign) });
+    if (!samePad) return;
+    pads.delete(index);
+    if (selected === index) selected = undefined;
+  });
+  addEventListener("gamepadconnected", ({ gamepad: { index } }) => {
+    heldAfterDisconnect.delete(index);
+  });
+
+  return {
+    poll() {
+      if (!focused || document.hidden) {
+        suspend();
+        return false;
+      }
+      const next = new Map();
+      for (const pad of navigator.getGamepads?.() ?? []) {
+        if (!pad?.connected) continue;
+        const old = pads.get(pad.index);
+        const previous = old?.id === pad.id ? old : undefined;
+        const values = readControls(pad);
+        const departed = heldAfterDisconnect.get(pad.index);
+        const held = departed?.id === pad.id ? departed.signs : [];
+        const masked = values.map((value, i) => {
+          const sign = Math.sign(value);
+          return rearm || sign === previous?.masked[i] ? sign : 0;
+        });
+        const controls = values.map((value, i) => {
+          if (Math.sign(value) !== held[i]) held[i] = 0;
+          return masked[i] || held[i] ? 0 : value;
+        });
+        if (!held.some(Boolean)) heldAfterDisconnect.delete(pad.index);
+        const before = previous?.controls ?? [];
+        next.set(pad.index, {
+          id: pad.id,
+          values,
+          controls,
+          masked,
+          activity: hasNewInput(controls, before),
+          start: !!((controls[4] || controls[6]) && !(before[4] || before[6])),
+        });
+      }
+      for (const index of heldAfterDisconnect.keys()) {
+        if (!next.has(index)) heldAfterDisconnect.delete(index);
+      }
+      rearm = false;
+      pads = next;
+      if (!pads.has(selected)) selected = undefined;
+      if (!pads.get(selected)?.activity) {
+        const contender = [...pads].find(([, pad]) => pad.activity);
+        if (contender) selected = contender[0];
+      }
+      return pads.get(selected)?.start ?? false;
+    },
+    get controls() {
+      return pads.get(selected)?.controls ?? [];
+    },
+  };
+}
