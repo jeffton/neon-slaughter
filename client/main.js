@@ -102,6 +102,7 @@ function disconnect() {
   showRecord("—", "—");
 }
 function enter(pointer = true) {
+  audio.start();
   if (!net)
     net = createNetwork({
       onState(state) {
@@ -141,7 +142,6 @@ function enter(pointer = true) {
     });
   input.start(pointer);
   overlay.classList.add("hidden");
-  audio.start();
 }
 document.querySelector("#start").onclick = () => enter(true);
 const muteButton = document.querySelector("#mute");

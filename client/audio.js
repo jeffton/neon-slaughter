@@ -63,10 +63,15 @@ export function createAudio() {
     return source;
   }
 
-  return {
-    ready,
-    async start() {
-      wanted = true;
+  function setSession(type) {
+    if (navigator.audioSession && navigator.audioSession.type !== type)
+      navigator.audioSession.type = type;
+  }
+
+  async function activate() {
+    if (!wanted || muted || document.hidden) return;
+    try {
+      setSession("playback");
       if (!ctx) {
         ctx = new AudioContext({ latencyHint: "interactive" });
         master = ctx.createGain();
@@ -79,25 +84,43 @@ export function createAudio() {
         compressor.release.value = 0.08;
         master.connect(compressor).connect(ctx.destination);
       }
-      try {
-        await ctx.resume();
-        bed.then(() => {
-          if (!ambience) ambience = play("exchange", undefined, 0, true);
-        });
-      } catch (error) {
-        reportError(error);
-      }
+      await ctx.resume();
+      await bed;
+      if (!ambience && !muted && !document.hidden) ambience = play("exchange", undefined, 0, true);
+    } catch (error) {
+      reportError(error);
+    }
+  }
+
+  function pause() {
+    if (!ctx) return;
+    for (const voice of voices) voice.stop();
+    voices.clear();
+    ctx.suspend().catch(reportError);
+    setSession("auto");
+  }
+
+  function recover(event) {
+    if (event.isTrusted && ctx && ctx.state !== "running") activate();
+  }
+  document.addEventListener("pointerup", recover, true);
+  document.addEventListener("keydown", recover, true);
+
+  return {
+    ready,
+    start() {
+      wanted = true;
+      return activate();
     },
     suspend() {
       wanted = false;
-      if (!ctx) return;
-      for (const voice of voices) voice.stop();
-      voices.clear();
-      ctx.suspend().catch(reportError);
+      pause();
     },
     toggleMute() {
       muted = !muted;
       if (master) master.gain.setTargetAtTime(muted ? 0 : 0.58, ctx.currentTime, 0.012);
+      if (muted) pause();
+      else activate();
       return muted;
     },
     shot(weapon, spatial) { play(weapon, spatial); },
