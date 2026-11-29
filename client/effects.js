@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { pads } from "../shared/arena.js";
+import { pads, boxes } from "../shared/arena.js";
 import { createPickup } from "./art.js";
 
 export function createEffects(scene) {
@@ -28,6 +28,138 @@ export function createEffects(scene) {
     scene.add(timer);
     pickups.set(pad.id, { group, pad, canvas, texture, timer, last: "" });
   }
+  // A single instanced batch keeps sprays cheap even when several players frag at once.
+  const capacity = 256,
+    particles = [],
+    dummy = new THREE.Object3D();
+  const streaks = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.025, 0.18, 4),
+    new THREE.MeshBasicMaterial(),
+    capacity,
+  );
+  streaks.count = 0;
+  streaks.frustumCulled = false;
+  scene.add(streaks);
+  const stains = [],
+    stainMesh = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(1, 7),
+      new THREE.MeshBasicMaterial({
+        color: 0x790d24,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        side: THREE.DoubleSide,
+      }),
+      96,
+    );
+  stainMesh.count = 0;
+  stainMesh.frustumCulled = false;
+  scene.add(stainMesh);
+  function spray(s) {
+    const direction = new THREE.Vector3(
+      s.endX - s.x,
+      s.endY - s.y,
+      s.endZ - s.z,
+    ).normalize();
+    for (let i = 0; i < (s.kill ? 26 : 9); i++) {
+      const velocity = direction
+        .clone()
+        .multiplyScalar(1.8 + Math.random() * 2.5)
+        .add(
+          new THREE.Vector3(
+            (Math.random() - 0.5) * 4,
+            Math.random() * 3,
+            (Math.random() - 0.5) * 4,
+          ),
+        );
+      particles.push({
+        pos: new THREE.Vector3(s.endX, s.endY, s.endZ),
+        velocity,
+        life: 0.4 + Math.random() * 0.35,
+        color: i % 5 === 0 ? 0xff4052 : i % 2 ? 0xb31331 : 0x690c20,
+      });
+    }
+    while (particles.length > capacity) particles.shift();
+    // Project along the shot onto nearby solid arena surfaces.
+    const ray = new THREE.Ray(
+      new THREE.Vector3(s.endX, s.endY, s.endZ),
+      direction,
+    );
+    let wallHit = null,
+      nearest = 3;
+    for (const b of boxes) {
+      const bounds = new THREE.Box3(
+        new THREE.Vector3(b.x - b.w / 2, b.y - b.h / 2, b.z - b.d / 2),
+        new THREE.Vector3(b.x + b.w / 2, b.y + b.h / 2, b.z + b.d / 2),
+      );
+      const hit = ray.intersectBox(bounds, new THREE.Vector3());
+      if (!hit) continue;
+      const distance = hit.distanceTo(ray.origin);
+      if (distance < 0.03 || distance >= nearest) continue;
+      const faces = [
+        [Math.abs(hit.x - bounds.min.x), [-1, 0, 0]],
+        [Math.abs(hit.x - bounds.max.x), [1, 0, 0]],
+        [Math.abs(hit.z - bounds.min.z), [0, 0, -1]],
+        [Math.abs(hit.z - bounds.max.z), [0, 0, 1]],
+        [Math.abs(hit.y - bounds.min.y), [0, -1, 0]],
+        [Math.abs(hit.y - bounds.max.y), [0, 1, 0]],
+      ].sort((a, c) => a[0] - c[0]);
+      if (faces[0][1][1] !== 0) continue;
+      nearest = distance;
+      wallHit = { hit, normal: new THREE.Vector3(...faces[0][1]) };
+    }
+    if (wallHit) {
+      const tangent = new THREE.Vector3().crossVectors(
+        wallHit.normal,
+        new THREE.Vector3(0, 1, 0),
+      );
+      for (let i = 0; i < (s.kill ? 5 : 2); i++) {
+        const point = wallHit.hit
+          .clone()
+          .addScaledVector(wallHit.normal, 0.012)
+          .addScaledVector(tangent, (Math.random() - 0.5) * 0.4);
+        point.y += (Math.random() - 0.5) * 0.35;
+        stains.push({
+          x: point.x,
+          y: point.y,
+          z: point.z,
+          normal: wallHit.normal,
+          size: 0.09 + Math.random() * 0.16,
+          angle: Math.random() * Math.PI,
+          life: 3,
+        });
+      }
+    }
+    // Find the first arena surface beneath the impact; elevated decks count too.
+    let floor = -Infinity;
+    for (const b of boxes)
+      if (
+        Math.abs(s.endX - b.x) <= b.w / 2 &&
+        Math.abs(s.endZ - b.z) <= b.d / 2 &&
+        b.y + b.h / 2 <= s.endY
+      )
+        floor = Math.max(floor, b.y + b.h / 2);
+    if (Number.isFinite(floor) && s.endY - floor < 4) {
+      for (let i = 0; i < (s.kill ? 5 : 2); i++)
+        stains.push({
+          x: s.endX + (Math.random() - 0.5) * 0.55,
+          y: floor + 0.012,
+          z: s.endZ + (Math.random() - 0.5) * 0.55,
+          size: 0.12 + Math.random() * 0.18,
+          angle: Math.random() * Math.PI,
+          life: 3,
+        });
+      while (stains.length > 96) stains.shift();
+    }
+    while (stains.length > 96) stains.shift();
+  }
+  const axis = new THREE.Vector3(0, 1, 0),
+    particleDirection = new THREE.Vector3();
+  const particleColors = new Map(
+    [0xff4052, 0xb31331, 0x690c20].map((c) => [c, new THREE.Color(c)]),
+  );
   function shot(s) {
     const color = colors[s.weapon] || colors.stitch;
     const line = new THREE.Line(
@@ -40,32 +172,55 @@ export function createEffects(scene) {
     scene.add(line);
     temporary.push({ object: line, life: 0.16, total: 0.16 });
     if (!s.hit) return;
-    const group = new THREE.Group();
-    group.position.set(s.endX, s.endY, s.endZ);
-    for (let i = 0; i < (s.kill ? 19 : 11); i++) {
-      const radius = 0.04 + Math.random() * 0.11,
-        mesh = new THREE.Mesh(
-          new THREE.SphereGeometry(radius, 6, 5),
-          new THREE.MeshBasicMaterial({
-            color: i % 3 === 0 ? 0xffb750 : 0xf42e64,
-            transparent: true,
-          }),
-        );
-      mesh.position.set(
-        (Math.random() - 0.5) * 0.75,
-        (Math.random() - 0.5) * 0.65,
-        (Math.random() - 0.5) * 0.75,
-      );
-      group.add(mesh);
-    }
-    scene.add(group);
-    temporary.push({
-      object: group,
-      life: s.kill ? 1.1 : 0.7,
-      total: s.kill ? 1.1 : 0.7,
-    });
+    spray(s);
   }
   function update(state, dt, time) {
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const p = particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        particles.splice(i, 1);
+        continue;
+      }
+      p.velocity.y -= 9 * dt;
+      p.pos.addScaledVector(p.velocity, dt);
+    }
+    streaks.count = particles.length;
+    particles.forEach((p, i) => {
+      dummy.position.copy(p.pos);
+      dummy.quaternion.setFromUnitVectors(
+        axis,
+        particleDirection.copy(p.velocity).normalize(),
+      );
+      dummy.scale.setScalar(Math.min(1, p.life * 5));
+      dummy.updateMatrix();
+      streaks.setMatrixAt(i, dummy.matrix);
+      streaks.setColorAt(i, particleColors.get(p.color));
+    });
+    if (particles.length) streaks.instanceMatrix.needsUpdate = true;
+    if (particles.length && streaks.instanceColor)
+      streaks.instanceColor.needsUpdate = true;
+    for (let i = stains.length - 1; i >= 0; i--) {
+      stains[i].life -= dt;
+      if (stains[i].life <= 0) stains.splice(i, 1);
+    }
+    stainMesh.count = stains.length;
+    stains.forEach((p, i) => {
+      dummy.position.set(p.x, p.y, p.z);
+      dummy.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 0, 1),
+        p.normal || new THREE.Vector3(0, 1, 0),
+      );
+      dummy.rotateZ(p.angle);
+      dummy.scale.set(
+        p.size * Math.min(1, p.life),
+        p.size * 0.65 * Math.min(1, p.life),
+        1,
+      );
+      dummy.updateMatrix();
+      stainMesh.setMatrixAt(i, dummy.matrix);
+    });
+    if (stains.length) stainMesh.instanceMatrix.needsUpdate = true;
     const active = new Map(state.pickups.map((p) => [p.id, p]));
     for (const [id, item] of pickups) {
       const { group, pad, timer, canvas, texture } = item;
@@ -125,6 +280,10 @@ export function createEffects(scene) {
     }
   }
   function reset() {
+    particles.length = 0;
+    stains.length = 0;
+    streaks.count = 0;
+    stainMesh.count = 0;
     for (const e of temporary) {
       scene.remove(e.object);
       e.object.traverse((o) => {
