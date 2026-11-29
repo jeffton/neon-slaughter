@@ -13,7 +13,11 @@ export function createInput(canvas) {
     jumpPulse = false,
     active = false,
     tx = 0,
-    tz = 0;
+    tz = 0,
+    pitchDirection = -1;
+  function movePitch(delta) {
+    pitch = Math.max(-1.45, Math.min(1.45, pitch + pitchDirection * delta));
+  }
   addEventListener("keydown", (e) => {
     if (e.repeat || !document.querySelector("#overlay").classList.contains("hidden"))
       return;
@@ -28,7 +32,7 @@ export function createInput(canvas) {
   addEventListener("mousemove", (e) => {
     if (document.pointerLockElement === canvas) {
       yaw -= e.movementX * 0.0025;
-      pitch = Math.max(-1.45, Math.min(1.45, pitch - e.movementY * 0.0025));
+      movePitch(e.movementY * 0.0025);
     }
   });
   addEventListener("mousedown", (e) => {
@@ -41,7 +45,7 @@ export function createInput(canvas) {
   const clearTouch = bindTouch(canvas, {
     aim(dx, dy) {
       yaw -= dx * 0.006;
-      pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.006));
+      movePitch(dy * 0.006);
     },
     shoot() { firePulse = true; },
     move(x, z) { tx = x; tz = z; },
@@ -62,6 +66,9 @@ export function createInput(canvas) {
   return {
     clear,
     rearmGamepad: gamepad.suspend,
+    setInvertY(inverted) {
+      pitchDirection = inverted ? 1 : -1;
+    },
     setAngles(y, p) {
       yaw = y;
       pitch = p;
@@ -78,7 +85,7 @@ export function createInput(canvas) {
     sample() {
       const [walkX = 0, walkY = 0, lookX = 0, lookY = 0, padJump, padFire] = gamepad.controls;
       yaw -= lookX * 0.045;
-      pitch = Math.max(-1.45, Math.min(1.45, pitch - lookY * 0.035));
+      movePitch(lookY * 0.035);
       let x =
           tx +
           (keys.has("KeyD") ? 1 : 0) -

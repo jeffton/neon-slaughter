@@ -38,4 +38,6 @@ A silent AudioWorklet tap samples realtime PCM from the final compressor; the or
 
 ## Input and transport
 
+After building, run `node qa/invert-y.mjs` to verify the title-screen preference, keyboard and touch toggling, reload persistence, and authoritative look deltas using Chromium mouse, native touch, and a simulated standard controller. Set `CHROME_BIN` for a system browser and `QA_OUTPUT` for screenshots and the JSON receipt.
+
 Input uses native Chromium events except for the standard controller, which the test exposes through `navigator.getGamepads()`. WebSocket interception forwards real messages in both directions; the network test delays input and snapshot frames by 90 ms each way, drops every fifth such application frame, then cuts and reconnects the mobile socket. It proves movement and gameplay traffic while impaired and recovery, not physical packet-loss behavior or visual prediction quality. `native.json` contains the source HEAD/status, build hashes, checkpoints, browser errors and frame timings. The frame timings describe that Chromium renderer and machine; headless SwiftShader timings do not predict device frame rates.

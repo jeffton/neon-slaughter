@@ -42,9 +42,12 @@
     <div id="overlay">
       <div class="intro">
         <h1>NEON <br /><em>SLAUGHTER</em></h1>
-        <button id="mute" aria-pressed="false">SOUND ON</button
-        ><button id="start" disabled>LOADING</button
-        ><small class="desktop-hint"
+        <div class="start-options">
+          <button id="mute" aria-pressed="false">SOUND ON</button>
+          <label class="invert-option"><input id="invert-y" type="checkbox" /> Invert Y</label>
+        </div>
+        <button id="start" disabled>LOADING</button>
+        <small class="desktop-hint"
           >WASD MOVE &nbsp; / &nbsp; MOUSE AIM &nbsp; / &nbsp; CLICK FIRE &nbsp;
           / &nbsp; SPACE JUMP</small
         >

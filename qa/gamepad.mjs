@@ -166,9 +166,10 @@ async function webDriver(address, origin) {
   }
 }
 
-const modules = new Map(await Promise.all(['input', 'gamepad', 'touch'].map(async name => [
-  `/${name}.js`, await readFile(new URL(`../client/${name}.js`, import.meta.url)),
-])));
+const modules = new Map(await Promise.all([
+  ...['input', 'gamepad', 'touch'].map(name => [`/${name}.js`, `client/${name}.js`]),
+  ...['motion', 'arena'].map(name => [`/shared/${name}.js`, `shared/${name}.js`]),
+].map(async ([path, file]) => [path, await readFile(new URL(`../${file}`, import.meta.url))])));
 const server = createServer((req, res) => {
   if (req.url === '/') {
     res.writeHead(200, { 'Content-Type': 'text/html' }).end(fixture);

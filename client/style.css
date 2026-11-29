@@ -320,8 +320,30 @@ button {
   outline: 2px solid #ffb750;
 }
 
+.start-options {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+}
+.invert-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  color: var(--ice);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+.invert-option input {
+  margin: 0;
+  accent-color: var(--ice);
+}
 #overlay.playing h1,
-#overlay.playing .intro small {
+#overlay.playing .intro small,
+#overlay.playing .invert-option {
   display: none;
 }
 

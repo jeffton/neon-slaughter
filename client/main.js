@@ -195,6 +195,14 @@ function toggleMute() {
   muteButton.setAttribute("aria-pressed", String(muted));
 }
 muteButton.onclick = toggleMute;
+const invertY = document.querySelector("#invert-y");
+const invertKey = "neon.invertY";
+invertY.checked = localStorage.getItem(invertKey) === "true";
+input.setInvertY(invertY.checked);
+invertY.onchange = () => {
+  input.setInvertY(invertY.checked);
+  localStorage.setItem(invertKey, String(invertY.checked));
+};
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     deathBlink.cancel();
