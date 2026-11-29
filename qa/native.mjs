@@ -29,6 +29,7 @@ const results = {
     presentation: presentationName, presentationOnly: Boolean(process.env.QA_PRESENTATION_ONLY),
     motionOnly: Boolean(process.env.QA_MOTION_ONLY), bobOnly: Boolean(process.env.QA_BOB_ONLY),
     awayOnly: Boolean(process.env.QA_AWAY_ONLY), corpseOnly: Boolean(process.env.QA_CORPSE_ONLY),
+    corpseReducedOnly: Boolean(process.env.QA_CORPSE_REDUCED_ONLY),
     video: Boolean(process.env.QA_VIDEO),
     visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
     weapon: process.env.QA_WEAPON, weaponPoses: Boolean(process.env.QA_WEAPON_POSES), touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
