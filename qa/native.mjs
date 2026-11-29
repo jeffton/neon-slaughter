@@ -43,7 +43,7 @@ const phone = { width: 390, height: 640 };
 let stage = 'build and launch';
 let browser;
 
-async function createOrigin(game = new Game(), options) {
+async function createOrigin(game = new Game({ random: () => 0 }), options) {
   const app = createArcServer({ game, dist, ...options });
   servers.push(app);
   app.server.listen(0, '127.0.0.1');
@@ -51,7 +51,7 @@ async function createOrigin(game = new Game(), options) {
   return `http://127.0.0.1:${app.server.address().port}`;
 }
 
-async function cuttableOrigin(game = new Game(), options) {
+async function cuttableOrigin(game = new Game({ random: () => 0 }), options) {
   const sockets = new Map();
   const join = game.join.bind(game);
   let upgradeSocket;
@@ -212,7 +212,7 @@ async function runTouchCombat() {
 async function runTouchOwnership() {
   const pairs = [];
   for (const size of [phone, { width: 640, height: 360 }]) {
-    const origin = await createOrigin(new Game({ bots: 0 }));
+    const origin = await createOrigin(new Game({ bots: 0, random: () => 0 }));
     const c = await client(origin, `touch-ownership-${size.width}`, size, true);
     await c.go();
     await until('touch player settled and sending commands', () => c.player()?.grounded && c.player()?.ack > 4);

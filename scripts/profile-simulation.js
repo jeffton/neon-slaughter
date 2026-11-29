@@ -19,7 +19,7 @@ function profile(humans, arenaName, arena) {
     const start = performance.now();
     for (const [index, id] of ids.entries()) {
       const phase = tick / 60 + index;
-      game.input(id, { seq: tick + 1, life: game.players.get(id).life, yaw: phase, pitch: 0, x: Math.sin(phase), z: Math.cos(phase), jump: tick % 90 === 0, fire: true });
+      game.input(id, { seq: tick + 1, life: game.players.get(id).life, arenaEpoch: game.arenaEpoch, yaw: phase, pitch: 0, x: Math.sin(phase), z: Math.cos(phase), jump: tick % 90 === 0, fire: true });
     }
     state = game.step();
     if (tick % 2 === 0) {
