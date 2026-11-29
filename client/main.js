@@ -10,6 +10,7 @@ import { createNetwork } from "./network.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
+import { finishArena } from "./finish.js";
 import { EYE_HEIGHT } from "../shared/motion.js";
 import { WEAPONS } from "../shared/weapons.js";
 
@@ -28,6 +29,7 @@ const camera = new THREE.PerspectiveCamera(
 camera.rotation.order = "YXZ";
 scene.add(camera);
 buildArena(scene);
+await finishArena(scene);
 const gun = createViewGun(camera);
 const input = createInput(renderer.domElement);
 const audio = createAudio();
@@ -40,7 +42,9 @@ let net,
   acc = 0,
   lastFire = 0,
   lastLife,
-  lastDeaths;
+  lastDeaths,
+  authoritativeLife,
+  gamepadStartHeld = false;
 let weapon = "stitch";
 const fireRates = Object.fromEntries(
   Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]),
@@ -64,14 +68,21 @@ function disconnect() {
     "RETURN TO THE EXCHANGE ";
   for (const obj of avatars.values()) scene.remove(obj);
   avatars.clear();
-  lastLife = lastDeaths = undefined;
+  lastLife = lastDeaths = authoritativeLife = undefined;
   seen.clear();
   document.querySelector("#health").textContent = "—";
   document.querySelector("#score").innerHTML = "— <span>NET FRAGS</span>";
 }
-document.querySelector("#start").onclick = () => {
+function enter(pointer = true) {
   if (!net)
     net = createNetwork({
+      onState(state) {
+        const me = state.players.find((p) => p.id === net?.id);
+        if (me && me.life !== authoritativeLife) {
+          authoritativeLife = me.life;
+          input.setAngles(me.yaw, me.pitch);
+        }
+      },
       onStatus(status) {
         if (status !== "connected") {
           input.clear();
@@ -79,18 +90,27 @@ document.querySelector("#start").onclick = () => {
           seen.clear();
           for (const obj of avatars.values()) scene.remove(obj);
           avatars.clear();
-          lastLife = lastDeaths = undefined;
+          lastLife = lastDeaths = authoritativeLife = undefined;
           document.querySelector("#health").textContent = "—";
           document.querySelector("#score").innerHTML =
             "— <span>NET FRAGS</span>";
         }
         if (status === "disconnected") flash("CONNECTION LOST", 3000);
+        if (status === "full") {
+          notice.textContent = "ARENA FULL · RETRYING…";
+          noticeUntil = 0;
+        }
+        if (status === "connected") {
+          notice.textContent = "";
+          noticeUntil = 0;
+        }
       },
     });
-  input.start();
+  input.start(pointer);
   overlay.classList.add("hidden");
   audio.start();
-};
+}
+document.querySelector("#start").onclick = () => enter(true);
 addEventListener("keydown", (e) => {
   if (e.code === "Escape" && net) disconnect();
 });
@@ -116,13 +136,22 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   acc += dt;
+  const gamepad = navigator.getGamepads?.()[0];
+  const startPressed = !!(
+    gamepad?.buttons[0]?.pressed || gamepad?.buttons[9]?.pressed
+  );
+  if (
+    startPressed &&
+    !gamepadStartHeld &&
+    !overlay.classList.contains("hidden")
+  )
+    enter(false);
+  gamepadStartHeld = startPressed;
   while (acc >= 1 / 60) {
     if (net) {
-      const initial =
-        lastLife === undefined &&
-        net.sample()?.players.find((p) => p.id === net.id);
-      if (initial) input.setAngles(initial.yaw, initial.pitch);
-      const command = input.sample();
+      const command = overlay.classList.contains("hidden")
+        ? input.sample()
+        : { ...input.angles, x: 0, z: 0, jump: false, fire: false };
       net.step(command);
       if (net.sample() && command.fire && now - lastFire >= fireRates[weapon]) {
         lastFire = now;
@@ -141,7 +170,6 @@ function frame(now) {
           audio.death();
           flash("REASSEMBLED");
         }
-        input.setAngles(me.yaw, me.pitch);
       }
       lastLife = me.life;
       lastDeaths = me.deaths;

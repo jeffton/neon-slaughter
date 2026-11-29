@@ -123,9 +123,10 @@ export function createInput(canvas) {
       yaw = y;
       pitch = p;
     },
-    start() {
+    start(pointer = true) {
       active = true;
-      if (matchMedia("(pointer:fine)").matches) canvas.requestPointerLock();
+      if (pointer && matchMedia("(pointer:fine)").matches)
+        canvas.requestPointerLock();
     },
     get angles() {
       return { yaw, pitch };
