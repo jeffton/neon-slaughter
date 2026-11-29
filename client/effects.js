@@ -4,8 +4,9 @@ import { createPickup } from "./art.js";
 import { createEnergy, hasSurfaceImpact } from "./effects/energy.js";
 import { createInk } from "./effects/ink.js";
 
-// Feed each authoritative shot once. Optional target is the rendered player snapshot
-// for splash placement; local suppresses the world muzzle in the first-person camera.
+// Feed each authoritative shot once before update. Use the pre-respawn target pose
+// on kills. `local` hides the world muzzle; `selfHit` leaves world stains but lets
+// the separate injury HUD render the local player's directional hit feedback.
 export function createEffects(scene) {
   const pickups = new Map();
   const ink = createInk(scene),
