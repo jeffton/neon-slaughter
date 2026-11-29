@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { buildWeapon, createMuzzleFlash, updateMuzzleFlash } from './weapon-art.js';
 
 const box = new T.BoxGeometry(),
   drum = new T.CylinderGeometry(0.5, 0.5, 1, 12),
@@ -46,6 +47,33 @@ function housing() {
   return g;
 }
 const casing = housing();
+function sculptHead() {
+  const vertices = [], indices = [];
+  const rings = [
+    [-0.5, 0.27, 0.29], [-0.34, 0.39, 0.43],
+    [0.03, 0.5, 0.47], [0.36, 0.47, 0.45], [0.5, 0.32, 0.32],
+  ];
+  for (const [y, width, depth] of rings) {
+    for (let i = 0; i < 8; i++) {
+      const angle = i * Math.PI / 4;
+      vertices.push(Math.sin(angle) * width, y, Math.cos(angle) * depth);
+    }
+  }
+  for (let row = 0; row < rings.length - 1; row++) {
+    for (let i = 0; i < 8; i++) {
+      const a = row * 8 + i, b = row * 8 + (i + 1) % 8;
+      indices.push(a, b, b + 8, a, b + 8, a + 8);
+    }
+  }
+  for (let i = 1; i < 7; i++) indices.push(0, i + 1, i, 32, 32 + i, 33 + i);
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(vertices.length / 3 * 2), 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+const head = sculptHead();
 function bake(name, recipe) {
   if (!recipes.has(name)) {
     const fields = [[], []],
@@ -86,51 +114,7 @@ function bake(name, recipe) {
   return g;
 }
 function tool(weapon) {
-  return bake('tool:' + weapon, (add) => {
-    const tint = tints[weapon];
-    add(casing, seam, 0, 0, -0.012, 0.147, 0.137, 0.48);
-    add(box, copper, 0, -0.094, 0.06, 0.094, 0.19, 0.135, -0.22);
-    add(casing, 0x737884, 0, 0.034, 0.049, 0.17, 0.112, 0.25);
-    add(casing, cream, 0, 0.052, -0.079, 0.15, 0.077, 0.18);
-    add(casing, seam, 0, 0.081, 0.057, 0.092, 0.025, 0.115);
-    add(casing, copper, 0, -0.005, 0.189, 0.131, 0.114, 0.021);
-    add(casing, 0x555869, 0, -0.006, 0.204, 0.119, 0.101, 0.037);
-    add(casing, seam, 0, -0.009, 0.223, 0.075, 0.066, 0.012);
-    add(box, tint, 0, -0.002, 0.23, 0.041, 0.007, 0.004, 0, 0, 0, true);
-    for (const side of [-1, 1]) {
-      add(casing, cream, side * 0.074, 0.037, 0.118, 0.025, 0.062, 0.1, 0, 0, -side * 0.32);
-      for (let j = 0; j < 3; j++) add(box, seam, side * 0.069, 0.062, 0.091 + j * 0.022, 0.014, 0.014, 0.006, 0, 0, -side * 0.32);
-      add(drum, 0xaaa6a1, side * 0.046, -0.012, 0.222, 0.013, 0.005, 0.013, Math.PI / 2);
-    }
-    for (let i = 0; i < 5; i++)
-      add(box, i === 4 ? cream : tint, -0.014, 0.095, 0.025 + i * 0.015, 0.047 - i * 0.005, 0.003, 0.006, 0, 0, 0, true);
-    for (let i = 0; i < 4; i++) add(casing, copper, -0.072, 0.007, -0.08 + i * 0.043, 0.018, 0.057, 0.014, 0, 0, -0.08);
-    for (const s of [-1, 1]) {
-      add(box, steel, s * 0.054, 0.092, -0.086, 0.012, 0.041, 0.033);
-      add(box, tint, s * 0.054, 0.116, -0.086, 0.011, 0.008, 0.016, 0, 0, 0, true);
-    }
-    if (weapon === 'stitch' || weapon === 'lance') {
-      const n = weapon === 'lance' ? 9 : 5;
-      add(drum, steel, 0, 0.012, -0.19 - n * 0.013, 0.115, n * 0.037 + 0.1, 0.115, Math.PI / 2);
-      for (let i = 0; i < n; i++)
-        add(drum, i % 2 ? tint : copper, 0, 0.012, -0.153 - i * 0.033, 0.142, 0.018, 0.142, Math.PI / 2, 0, 0, i % 2 === 1);
-      for (const s of [-1, 1]) add(casing, cream, s * 0.075, -0.014, -0.16 - n * 0.017, 0.022, 0.045, n * 0.043 + 0.15);
-    } else if (weapon === 'fan') {
-      for (const s of [-1, 0, 1]) {
-        add(casing, steel, s * 0.068, 0.02, -0.228, 0.07, 0.083, 0.33, 0, -s * 0.18);
-        add(casing, cream, s * 0.088, 0.01, -0.34, 0.077, 0.096, 0.091, 0, -s * 0.18);
-        add(drum, copper, s * 0.064, 0.03, -0.178, 0.088, 0.042, 0.088, Math.PI / 2);
-        add(box, tint, s * 0.078, 0.075, -0.2, 0.028, 0.01, 0.16, 0, s * 0.16, 0, true);
-      }
-    } else {
-      add(bevel, tint, 0, 0.018, -0.24, 0.185, 0.185, 0.185, 0, 0, 0, true);
-      for (const s of [-1, 1]) {
-        add(casing, cream, s * 0.096, 0.02, -0.196, 0.057, 0.11, 0.19, 0, -s * 0.34);
-        add(casing, steel, s * 0.112, 0.021, -0.292, 0.052, 0.084, 0.13, 0, s * 0.16);
-        add(casing, copper, s * 0.087, 0.021, -0.347, 0.042, 0.062, 0.12, 0, s * 0.62);
-      }
-    }
-  });
+  return bake('tool:' + weapon, (add) => buildWeapon(weapon, add));
 }
 export function createPickup(weapon) {
   const g = tool(weapon);
@@ -169,7 +153,10 @@ export function createAvatar(bot) {
     const skin = bot ? 0x9a5c49 : 0xd5936b;
     const hair = bot ? 0xd3b39a : 0x211d29;
     add(box, skin, 0, 0.715, 0, 0.15, 0.16, 0.15);
-    add(bevel, skin, 0, 0.855, -0.025, 0.29, 0.31, 0.32);
+    add(head, skin, 0, 0.855, -0.025, 0.31, 0.33, 0.30);
+    add(casing, skin, 0, 0.835, -0.18, 0.052, 0.09, 0.055, -0.18);
+    add(casing, bot ? 0x75493d : 0xa96951, 0, 0.805, -0.187, 0.045, 0.018, 0.026);
+    add(casing, skin, 0, 0.758, -0.13, 0.17, 0.055, 0.08);
     add(bevel, hair, 0, 0.99, 0.01, 0.31, bot ? 0.10 : 0.14, 0.27);
     add(box, hair, bot ? -0.105 : 0.09, 0.935, -0.13, 0.095, 0.11, 0.04, 0, 0, bot ? 0.24 : -0.3);
     for (const s of [-1, 1]) {
@@ -181,6 +168,15 @@ export function createAvatar(bot) {
       add(box, seam, s * 0.24, 0.31, -0.176, 0.13, 0.13, 0.29, -0.19, -s * 0.24);
     }
     add(box, seam, 0, 0.785, -0.158, 0.075, 0.012, 0.012, 0, 0, -0.07);
+    add(box, seam, -0.13, 0.43, -0.215, 0.035, 0.29, 0.025, 0, 0, -0.27);
+    add(box, bot ? 0xdf8865 : 0xddc6a4, -0.13, 0.43, -0.232, 0.012, 0.23, 0.012, 0, 0, -0.27);
+    if (bot) {
+      add(box, seam, 0, 0.794, -0.163, 0.18, 0.058, 0.032);
+      add(box, 0x8c7470, 0, 0.797, -0.183, 0.12, 0.023, 0.012);
+    } else {
+      add(box, seam, 0.09, 0.824, -0.158, 0.016, 0.055, 0.012, 0, 0, 0.32);
+      add(box, 0xeab89a, 0.09, 0.824, -0.168, 0.006, 0.043, 0.006, 0, 0, 0.32);
+    }
   });
   torso.position.y = 0.685;
   group.add(torso);
@@ -241,6 +237,9 @@ export function createViewGun(camera) {
     mount = new T.Group();
   g.add(mount);
   g.userData.mount = mount;
+  g.userData.flash = createMuzzleFlash();
+  keepInFront(g.userData.flash);
+  g.add(g.userData.flash);
   const hands = bake('hands', (add) => {
     for (const [x, y, z, rz] of [
       [0.033, -0.12, 0.065, 0.18],
@@ -266,6 +265,7 @@ export function createViewGun(camera) {
 }
 export function updateViewGun(g, weapon, clock, kick) {
   equip(g.userData, weapon);
+  updateMuzzleFlash(g.userData.flash, weapon, clock, kick);
   const aspect = g.parent.aspect;
   g.position.set(
     Math.min(0.19, 0.147 * aspect) + Math.sin(clock * 1.37) * 0.002,
