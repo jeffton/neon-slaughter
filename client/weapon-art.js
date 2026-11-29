@@ -438,7 +438,7 @@ const flashes = {
 
 export function createMuzzleTip(weapon) {
   const tip = new T.Object3D();
-  tip.name = 'muzzle-tip';
+  tip.name = "muzzle-tip";
   const { muzzles } = flashes[weapon];
   tip.position.set(...muzzles[Math.floor(muzzles.length / 2)]);
   return tip;
