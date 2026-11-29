@@ -11,8 +11,9 @@ const palette = {
 };
 const up = new THREE.Vector3(0, 1, 0),
   across = new THREE.Vector3(1, 0, 0);
+const clearRadius = 0.9;
 
-export function createEnergy(scene) {
+export function createEnergy(scene, eye) {
   const bolts = batch(
     scene,
     flightShape([
@@ -67,86 +68,100 @@ export function createEnergy(scene) {
   const batches = [bolts, flares, crests, rings];
   const point = (p, d, offset) => p.clone().addScaledVector(d, offset);
 
-  function muzzle(weapon, start, dir) {
+  function muzzle(weapon, nozzle) {
     const { color, core, flash } = palette[weapon];
-    const side = dir
-      .clone()
-      .cross(Math.abs(dir.y) > 0.9 ? across : up)
-      .normalize();
-    const p = point(start, dir, 0.46);
-    flares.emit(
-      p,
-      dir,
-      [flash * 0.52, flash * 0.34, flash * 2.6],
-      color,
-      0.085,
-      0.7,
+    const tip = nozzle.getWorldPosition(new THREE.Vector3());
+    const dir = new THREE.Vector3(0, 0, -1).transformDirection(
+      nozzle.matrixWorld,
     );
-    flares.emit(
-      p,
-      dir,
-      [flash * 0.22, flash * 0.16, flash * 1.6],
-      core,
-      0.066,
-      0.7,
+    const side = new THREE.Vector3(1, 0, 0).transformDirection(
+      nozzle.matrixWorld,
     );
-    for (let i = -1; i <= 1; i += 2) {
+    const visibleDepth = tip.distanceTo(eye) - clearRadius;
+    if (visibleDepth <= 0) return;
+    const plume = (direction, width, height, depth, tint, life, roll) => {
+      const ratio = Math.min(1, visibleDepth / depth);
+      depth *= ratio;
+      flares.emit(
+        point(tip, direction, depth * 0.5),
+        direction,
+        [width * ratio, height * ratio, depth],
+        tint,
+        life,
+        roll,
+      );
+    };
+    plume(dir, flash * 0.14, flash * 0.095, flash * 1.1, core, 0.073, 0.7);
+    const rise = new THREE.Vector3(0, 1, 0).transformDirection(
+      nozzle.matrixWorld,
+    );
+    const angles = weapon === "fan" ? [-1, -0.5, 0.5, 1] : [-1, 1];
+    for (const sign of angles) {
       const fork = dir
         .clone()
-        .addScaledVector(side, i * 0.55)
+        .addScaledVector(side, sign * 0.68)
+        .addScaledVector(rise, sign * 0.18)
         .normalize();
-      flares.emit(
-        point(p, fork, 0.06),
+      plume(
         fork,
-        [flash * 0.25, flash * 0.13, flash * 1.8],
+        flash * 0.11,
+        flash * 0.075,
+        flash * (1.6 - Math.abs(sign) * 0.26),
         color,
-        0.075,
-        i,
+        0.086,
+        sign,
       );
     }
   }
 
   function trace(weapon, start, dir, length) {
     const { color, core } = palette[weapon];
+    const toEye = eye.clone().sub(start);
+    const center = toEye.dot(dir);
+    const clearance = clearRadius ** 2 - (toEye.lengthSq() - center ** 2);
+    const gap = clearance > 0 ? Math.sqrt(clearance) : 0;
     const streak = (a, b, size, tint, life, roll) => {
-      const lo = Math.min(length, a),
-        hi = Math.min(length, b);
-      if (hi - lo < 0.02) return;
-      bolts.emit(
-        point(start, dir, (hi + lo) / 2),
-        dir,
-        [size, size * 0.85, hi - lo],
-        tint,
-        life,
-        roll,
-      );
+      function emit(lo, hi) {
+        if (hi - lo < 0.02) return;
+        bolts.emit(
+          point(start, dir, (hi + lo) / 2),
+          dir,
+          [size, size * 0.72, hi - lo],
+          tint,
+          life,
+          roll,
+        );
+      }
+      const hi = Math.min(length, b);
+      if (!gap) emit(a, hi);
+      else {
+        emit(a, Math.min(hi, center - gap));
+        emit(Math.max(a, center + gap), hi);
+      }
     };
     if (weapon === "stitch") {
-      streak(0.52, 3.2, 0.044, color, 0.09, 0.3);
-      streak(0.62, 2.65, 0.02, core, 0.065, 0.3);
+      streak(0.6, 2.75, 0.033, color, 0.092, 0.3);
+      streak(0.72, 2.7, 0.014, core, 0.07, 0.3);
       if (length > 4)
-        streak(Math.max(3.6, length - 2.4), length, 0.032, color, 0.075, 0.3);
+        streak(Math.max(3.6, length - 1.8), length, 0.027, color, 0.075, 0.3);
     } else if (weapon === "fan") {
-      streak(0.72, 3.75, 0.053, color, 0.09, 0.8);
-      streak(0.96, 3.15, 0.022, core, 0.065, 0.8);
+      streak(0.75, 3.15, 0.029, color, 0.09, 0.8);
+      streak(0.96, 2.96, 0.013, core, 0.065, 0.8);
       if (length > 5)
-        streak(Math.max(4.2, length - 1.6), length, 0.031, color, 0.073, 0.8);
+        streak(Math.max(4.2, length - 1.4), length, 0.022, color, 0.073, 0.8);
     } else if (weapon === "lance") {
-      const side = dir
-        .clone()
-        .cross(Math.abs(dir.y) > 0.9 ? across : up)
-        .normalize();
-      streak(0.84, length, 0.096, color, 0.15, 0.78);
-      streak(0.8, length, 0.047, core, 0.09, 0.78);
-      const tip = Math.min(length, 6);
-      if (tip > 1.35)
-        for (const sign of [-1, 1]) {
-          const p = point(start, dir, (tip + 1.35) / 2).addScaledVector(
-            side,
-            sign * 0.145,
-          );
-          bolts.emit(p, dir, [0.038, 0.038, tip - 1.35], color, 0.115, 0.3);
-        }
+      const first = 0.88;
+      const span = length - first;
+      for (const [lo, hi] of [
+        [0, 0.34],
+        [0.43, 0.7],
+        [0.79, 1],
+      ]) {
+        const a = first + span * lo,
+          b = first + span * hi;
+        streak(a, b, 0.039, color, 0.14, 0.78);
+        streak(a + Math.min(0.1, (b - a) * 0.16), b, 0.017, core, 0.092, 0.78);
+      }
     }
   }
 
@@ -156,7 +171,7 @@ export function createEnergy(scene) {
       point(end, dir, -0.09),
       point(end, dir, 0.08),
     );
-    if (!surface) return;
+    if (!surface || surface.p.distanceTo(eye) < clearRadius) return;
     const { p, normal } = surface;
     const size = weapon === "lance" ? 0.35 : primary ? 0.18 : 0.1;
     crests.emit(
@@ -178,6 +193,7 @@ export function createEnergy(scene) {
   }
 
   function burst(end, direction) {
+    if (end.distanceTo(eye) < clearRadius) return;
     const { color, core } = palette.orb;
     const forward = direction.clone().negate();
     const side = forward
@@ -235,6 +251,7 @@ export function createEnergy(scene) {
     const active = new Set();
     for (const { id, x, y, z, vx, vy, vz } of snapshots) {
       const p = new THREE.Vector3(x, y, z);
+      if (p.distanceTo(eye) < clearRadius) continue;
       const dir = new THREE.Vector3(vx, vy, vz).normalize();
       const spin = time * 10 + id;
       cores.put(p, dir, 0.13, 0.13, 0.24, palette.orb.core, spin);

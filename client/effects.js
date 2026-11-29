@@ -5,13 +5,14 @@ import { createEnergy, hasSurfaceImpact } from "./effects/energy.js";
 import { createInk } from "./effects/ink.js";
 
 // Feed each authoritative shot once before update. Use the pre-respawn target pose
-// on kills. `local` hides the world muzzle; `selfHit` leaves world stains but lets
-// the separate injury HUD render the local player's directional hit feedback.
-export function createEffects(scene) {
+// on kills. Remote muzzle events wait for the matching rendered weapon and life.
+// `selfHit` leaves world stains but keeps local hit feedback in the injury HUD.
+export function createEffects(scene, camera, findMuzzle) {
   const pickups = new Map();
   const ink = createInk(scene),
-    energy = createEnergy(scene);
+    energy = createEnergy(scene, camera.position);
   const volley = new Map();
+  const muzzles = new Map();
   for (const pad of pads) {
     const group = createPickup(pad.weapon);
     group.position.set(pad.x, pad.y + 0.85, pad.z);
@@ -19,7 +20,7 @@ export function createEffects(scene) {
     scene.add(group);
     pickups.set(pad.id, { group, pad });
   }
-  function shot(event, { local = false, target, selfHit = false } = {}) {
+  function shot(event, { remote, target, selfHit = false } = {}) {
     const { weapon, player } = event;
     const start = new THREE.Vector3(event.x, event.y, event.z);
     const end = new THREE.Vector3(event.endX, event.endY, event.endZ);
@@ -30,7 +31,7 @@ export function createEffects(scene) {
     if (weapon === "orb") {
       // Server events carry a 0.4 m launch stub or 0.015 m explosion contact stub.
       if (length > 0.1) {
-        if (!local) energy.muzzle(weapon, start, dir);
+        if (remote) muzzles.set(player, { weapon, ...remote });
       } else if (event.hit) {
         ink.hit(event, end, dir, target, true, selfHit);
       } else energy.burst(end, dir);
@@ -49,7 +50,7 @@ export function createEffects(scene) {
     group.rays++;
     group.last = event.id;
     if (weapon === "fan") volley.set(player, group);
-    if (!joined && !local) energy.muzzle(weapon, start, dir);
+    if (!joined && remote) muzzles.set(player, { weapon, ...remote });
     energy.trace(weapon, start, dir, length);
     if (event.hit) {
       ink.hit(
@@ -67,6 +68,17 @@ export function createEffects(scene) {
 
   function update(state, dt, time) {
     volley.clear();
+    for (const [id, flash] of muzzles) {
+      const pose = state.players.find((p) => p.id === id);
+      if (!pose || pose.life !== flash.life || state.time - flash.time > 0.3) {
+        muzzles.delete(id);
+        continue;
+      }
+      if (pose.weapon !== flash.weapon) continue;
+      const nozzle = findMuzzle(id);
+      if (nozzle) energy.muzzle(flash.weapon, nozzle);
+      muzzles.delete(id);
+    }
     energy.update(state, dt, time);
     ink.update(dt);
     const active = new Map(state.pickups.map((p) => [p.id, p]));
@@ -80,6 +92,7 @@ export function createEffects(scene) {
 
   function reset() {
     volley.clear();
+    muzzles.clear();
     energy.reset();
     ink.reset();
     for (const { group } of pickups.values()) group.visible = false;

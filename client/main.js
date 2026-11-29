@@ -7,10 +7,11 @@ import {
   updateViewGun,
 } from "./art.js";
 import { createNetwork } from "./network.js";
-import { disposeAvatar, prepareAvatars } from "./rigs.js";
+import { disposeAvatar, getAvatarMuzzle, prepareAvatars } from "./rigs.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
+import { createCombatEvents } from "./combat-events.js";
 import { createWounds } from "./wounds.js";
 import "./wounds.css";
 import { finishArena } from "./finish.js";
@@ -44,10 +45,13 @@ function setMenuView() {
 }
 setMenuView();
 const input = createInput(renderer.domElement);
-const effects = createEffects(scene);
 const wounds = createWounds(document.querySelector("#hud"));
 const avatars = new Map();
-const seen = new Set();
+const effects = createEffects(scene, camera, (id) => {
+  const avatar = avatars.get(id);
+  return avatar && getAvatarMuzzle(avatar);
+});
+const combatEvents = createCombatEvents();
 const remoteShots = new Map();
 let net,
   kick = 0,
@@ -92,7 +96,8 @@ function disconnect() {
   for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
   lastLife = lastDeaths = authoritativeLife = undefined;
-  seen.clear();
+  combatEvents.reset();
+  remoteShots.clear();
   document.querySelector("#health").textContent = "—";
   showRecord("—", "—");
 }
@@ -100,6 +105,9 @@ function enter(pointer = true) {
   if (!net)
     net = createNetwork({
       onState(state) {
+        const playing =
+          !document.hidden && overlay.classList.contains("hidden");
+        combatEvents.observe(state, playing);
         const me = state.players.find((p) => p.id === net?.id);
         if (me && me.life !== authoritativeLife) {
           authoritativeLife = me.life;
@@ -112,7 +120,7 @@ function enter(pointer = true) {
           effects.reset();
           wounds.clear();
           previousPlayers = [];
-          seen.clear();
+          combatEvents.reset();
           remoteShots.clear();
           for (const obj of avatars.values()) disposeAvatar(obj);
           avatars.clear();
@@ -144,8 +152,10 @@ function toggleMute() {
 }
 muteButton.onclick = toggleMute;
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) audio.suspend();
-  else if (net && overlay.classList.contains("hidden")) audio.start();
+  if (document.hidden) {
+    combatEvents.discard();
+    audio.suspend();
+  } else if (net && overlay.classList.contains("hidden")) audio.start();
 });
 addEventListener("keydown", (e) => {
   if (e.code === "Escape" && net) disconnect();
@@ -158,6 +168,7 @@ document.addEventListener("pointerlockchange", () => {
     matchMedia("(pointer:fine)").matches
   ) {
     input.clear();
+    combatEvents.discard();
     audio.suspend();
     overlay.classList.remove("hidden");
     document.querySelector("#start").textContent = "RESUME";
@@ -174,7 +185,8 @@ function frame(now) {
   const dt = Math.min((now - last) / 1000, 0.1);
   last = now;
   acc += dt;
-  if (input.pollGamepad() && !overlay.classList.contains("hidden")) enter(false);
+  if (input.pollGamepad() && !overlay.classList.contains("hidden"))
+    enter(false);
   while (acc >= 1 / 60) {
     if (net) {
       const command = overlay.classList.contains("hidden")
@@ -242,29 +254,28 @@ function frame(now) {
       }
     let hit = false,
       kill = false;
-    for (const shot of state.shots || []) {
-      if (seen.has(shot.id)) continue;
-      seen.add(shot.id);
-      if (seen.size > 1000) seen.delete(seen.values().next().value);
-      const target =
-        shot.hit &&
-        (shot.kill ? previousPlayers : state.players).find(
-          (p) => p.id === shot.hit,
-        );
+    for (const { shot, struck, shooterLife, time } of combatEvents.take()) {
+      let target = struck;
+      if (shot.kill) target ??= previousPlayers.find((p) => p.id === shot.hit);
+      else if (shot.hit) {
+        const rendered = state.players.find((p) => p.id === shot.hit);
+        if (rendered?.life === struck?.life) target = rendered;
+      }
       const selfHit = me && shot.hit === me.id;
       effects.shot(shot, {
-        local: shot.player === net.id,
+        remote:
+          shot.player !== net.id && shooterLife !== undefined
+            ? { life: shooterLife, time }
+            : null,
         target,
         selfHit,
       });
       if (selfHit) {
-        const struck =
+        const impact =
           shot.weapon === "orb"
-            ? shot.kill
-              ? (lastPose ?? me)
-              : me
+            ? (target ?? (shot.kill ? (lastPose ?? me) : me))
             : { x: shot.endX, z: shot.endZ };
-        const bearing = Math.atan2(shot.x - struck.x, struck.z - shot.z);
+        const bearing = Math.atan2(shot.x - impact.x, impact.z - shot.z);
         const severity = shot.kill
           ? 1
           : Math.min(0.85, WEAPONS[shot.weapon].damage / 85);
@@ -312,7 +323,11 @@ function frame(now) {
     effects.update(state, dt, now / 1000);
   }
   if (!state)
-    effects.update({ pickups: [], projectiles: [], time: 0 }, dt, now / 1000);
+    effects.update(
+      { players: [], pickups: [], projectiles: [], time: 0 },
+      dt,
+      now / 1000,
+    );
   if (noticeUntil && now > noticeUntil) {
     notice.textContent = "";
     noticeUntil = 0;

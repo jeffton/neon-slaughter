@@ -111,8 +111,8 @@ export function createInk(scene) {
         .normalize();
       const velocity = heading.clone().multiplyScalar(rand(4, heavy ? 12 : 8));
       if (leavesMark && i % 6 === 1) velocity.y = -rand(2, 4.4);
-      const size = rand(0.024, ribbon ? 0.068 : 0.049);
-      const length = ribbon ? rand(0.2, 0.46) : rand(0.07, 0.23);
+      const size = ribbon ? rand(0.052, 0.092) : rand(0.026, 0.055);
+      const length = ribbon ? rand(0.25, 0.52) : rand(0.07, 0.23);
       const animate = (item, dt) => {
         velocity.y -= 10 * dt;
         move.copy(item.p).addScaledVector(velocity, dt);
@@ -150,9 +150,9 @@ export function createInk(scene) {
       slashes.emit(
         p.clone().addScaledVector(slice, 0.12),
         slice,
-        [0.11, 0.055, heavy ? 0.83 : 0.55],
+        [0.147, 0.08, heavy ? 0.91 : 0.65],
         red[i],
-        0.12,
+        0.17,
         i,
       );
     }
