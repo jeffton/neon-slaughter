@@ -191,7 +191,7 @@ async function check(name, browser) {
 }
 
 const source = resolve(process.env.QA_DIST ?? 'dist');
-const dist = await mkdtemp(join(tmpdir(), 'bruiseworks-audio-'));
+const dist = await mkdtemp(join(tmpdir(), 'arena-audio-'));
 class TraceGame extends Game {
   shotCount = 0;
   shot(...args) {

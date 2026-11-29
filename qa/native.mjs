@@ -12,7 +12,9 @@ import { createArcServer } from '../server/main.js';
 import { distance, openClient, startFault, startTouch, until } from './browser.mjs';
 import { controller, desktop, layout, movement } from './controls.mjs';
 import { mobile, touchCombat } from './touch.mjs';
-import { runVisuals, score } from './visual.mjs';
+import { runVisuals } from './visual.mjs';
+import { gameplayPresentation, menuPresentation, presentation, presentationName, runPresentation, score } from './presentation.mjs';
+import { runMotion } from './motion.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results', 'native'));
@@ -22,7 +24,9 @@ const servers = [];
 const results = {
   git: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
   mode: {
-    branded: Boolean(process.env.QA_BRUISEWORKS), video: Boolean(process.env.QA_VIDEO),
+    presentation: presentationName, presentationOnly: Boolean(process.env.QA_PRESENTATION_ONLY),
+    motionOnly: Boolean(process.env.QA_MOTION_ONLY), bobOnly: Boolean(process.env.QA_BOB_ONLY),
+    video: Boolean(process.env.QA_VIDEO),
     visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
     weapon: process.env.QA_WEAPON, weaponPoses: Boolean(process.env.QA_WEAPON_POSES), touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
     artOnly: Boolean(process.env.QA_ART_ONLY), combatOnly: Boolean(process.env.QA_COMBAT_ONLY),
@@ -42,22 +46,19 @@ async function createOrigin(game = new Game()) {
   return `http://127.0.0.1:${app.server.address().port}`;
 }
 
-class CuttableGame extends Game {
-  sockets = new Map();
-
-  join(id) {
-    super.join(id);
-    this.sockets.set(id, this.upgradeSocket);
-  }
-}
-
-async function cuttableOrigin() {
-  const game = new CuttableGame();
+async function cuttableOrigin(game = new Game()) {
+  const sockets = new Map();
+  const join = game.join.bind(game);
+  let upgradeSocket;
+  game.join = id => {
+    join(id);
+    sockets.set(id, upgradeSocket);
+  };
   const origin = await createOrigin(game);
   servers.at(-1).server.prependListener('upgrade', (_request, socket) => {
-    game.upgradeSocket = socket;
+    upgradeSocket = socket;
   });
-  return { origin, drop(id) { game.sockets.get(id).destroy(); } };
+  return { origin, drop(id) { sockets.get(id).destroy(); } };
 }
 
 async function client(origin, name, viewport, mobile = false) {
@@ -79,6 +80,7 @@ async function runDefaultMatch() {
   const a = await client(origin, 'solo-and-desktop', desk);
   const b = await client(origin, 'mobile-peer', phone, true);
   await b.page.goto(origin);
+  await menuPresentation(b.page);
   stage = 'native solo bots / menu is not a participant';
   await a.go();
   const bots = await until('two bots populate a one-human match', () => {
@@ -100,10 +102,11 @@ async function runDefaultMatch() {
     a.last.players.length === 2 && b.last.players.length === 2);
   assert.notEqual(a.id, b.id);
   const peerIds = [a.id, b.id];
+  await gameplayPresentation(a.page, false, a.player().kills, a.player().deaths);
   results.desktop = await desktop(a, capture);
   stage = 'native pointer unlock / neutral modal / controller-only resume';
   await a.page.evaluate(() => document.exitPointerLock());
-  await a.page.locator('#overlay').waitFor({ state: 'visible' });
+  await menuPresentation(a.page, 'resume');
   const pausedSeq = a.inputs.at(-1).seq;
   await a.pad([0.75, 0, 0, 0], { 7: 1 });
   const paused = await until('real advance while modal visible', () => a.inputs.at(-1).seq > pausedSeq + 8 && a.inputs.at(-1));
@@ -252,7 +255,7 @@ async function runCombatMatch() {
   const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns: fixedSpawns } }));
   const a = await client(origin, 'combat-a', desk);
   const b = await client(origin, 'combat-b', phone, true);
-  if (process.env.QA_BRUISEWORKS) await a.page.addInitScript(() => {
+  if (presentation.separateScore) await a.page.addInitScript(() => {
     window.nativePadDigits = [];
     const original = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
@@ -307,7 +310,7 @@ async function runCombatMatch() {
   await a.page.keyboard.down(first.z < -10 ? 'w' : 's');
   await until('shooter vacates inbound pad', () => Math.abs(a.player().z + 10) > 1.2);
   await a.page.keyboard.up(first.z < -10 ? 'w' : 's');
-  if (process.env.QA_BRUISEWORKS) {
+  if (presentation.separateScore) {
     assert.equal(a.last.pickups.find(p => p.id === 'inbound').active, false);
     await capture(a, 'pad-spent');
   }
@@ -315,7 +318,7 @@ async function runCombatMatch() {
     return a.last.pickups.find(p => p.id === 'inbound').active && a.last.time;
   }, 16_000);
   assert.ok(restored >= taken.readyAt, 'pickup did not respawn early');
-  if (process.env.QA_BRUISEWORKS) {
+  if (presentation.separateScore) {
     assert.deepEqual(await a.page.evaluate(() => window.nativePadDigits), []);
     await capture(a, 'pad-restored');
   }
@@ -350,7 +353,13 @@ try {
   const { gpu } = await cdp.send('SystemInfo.getInfo');
   results.renderer = gpu.auxAttributes?.glRenderer;
   await cdp.detach();
-  if (process.env.QA_VISUALS) {
+  if (process.env.QA_PRESENTATION_ONLY) {
+    stage = 'native start, gameplay and resume presentation';
+    results.presentation = await runPresentation({ createOrigin, client, capture });
+  } else if (process.env.QA_MOTION_ONLY) {
+    stage = 'native grounded gun motion and local death timing';
+    results.motion = await runMotion({ createOrigin, cuttableOrigin, client, capture });
+  } else if (process.env.QA_VISUALS) {
     stage = 'native game art, hit perspectives, weapons and audio';
     results.visuals = await runVisuals({ createOrigin, client, capture });
     assert.deepEqual(results.visuals.duels?.flatMap(duel => duel.issues ?? []) ?? [], [], 'visual combat defects');

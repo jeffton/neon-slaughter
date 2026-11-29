@@ -4,11 +4,12 @@ import * as arena from '../shared/arena.js';
 import { Game } from '../server/game.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { until } from './browser.mjs';
+import { menuPresentation, presentation, score } from './presentation.mjs';
 
 const desktop = { width: 960, height: 540 };
 const portrait = { width: 390, height: 640 };
 
-function observeAudio() {
+export function observeAudio() {
   const played = [];
   const decoded = new WeakSet();
   const bytesFrom = new WeakMap();
@@ -74,7 +75,7 @@ function observeWounds() {
   window.nativeWoundReceipt = () => frames;
 }
 
-function match(weapon, victimYaw = Math.PI, bots = 0, range = 5.5) {
+export function match(weapon, victimYaw = Math.PI, bots = 0, range = 5.5) {
   const spawns = [
     { x: -2, y: 0, z: 8 - range, yaw: victimYaw },
     { x: -2, y: 0, z: 8, yaw: 0 },
@@ -88,14 +89,6 @@ function match(weapon, victimYaw = Math.PI, bots = 0, range = 5.5) {
   return new VisualFixture({ bots, arena: { ...arena, spawns, pads: [] } });
 }
 
-export function score(page, kills, deaths) {
-  return page.waitForFunction(({ kills, deaths, branded }) => {
-    const text = id => document.querySelector(id)?.textContent.trim();
-    return branded
-      ? text('#kills') === String(kills) && text('#deaths') === String(deaths)
-      : Number(text('#score')?.split(/\s+/)[0]) === kills - deaths;
-  }, { kills, deaths, branded: Boolean(process.env.QA_BRUISEWORKS) });
-}
 const health = (page, n) => page.waitForFunction(number => Number(document.querySelector('#health').textContent.trim()) === number, n);
 const readAudio = c => c.page.evaluate(() => window.nativeAudioReceipt());
 const hasCue = (events, cue) => events.some(source => source.decoded && source.asset?.includes(`/${cue}-`) &&
@@ -107,15 +100,11 @@ async function viewEvidence({ createOrigin, client, capture }) {
   const b = await client(origin, 'visual-mobile-menu', portrait, true);
   for (const c of [a, b]) {
     await c.page.goto(origin);
-    await c.page.locator('#start').waitFor({ state: 'visible' });
+    await menuPresentation(c.page);
   }
   await capture(a, 'menu-desktop');
   await capture(b, 'menu-mobile');
   const title = await a.page.title();
-  if (process.env.QA_BRUISEWORKS) {
-    assert.match(title, /BRUISEWORKS/i);
-    assert.equal((await a.page.locator('#start').innerText()).trim(), 'PLAY');
-  }
   assert.equal(a.joins.length + b.joins.length, 0);
   await a.go();
   const bot = await until('solo bot appears in the authoritative match', () => a.last.players.find(p => p.bot));
@@ -126,7 +115,7 @@ async function viewEvidence({ createOrigin, client, capture }) {
   return { title, bot: bot.id };
 }
 
-async function shoot(a, b, priorId) {
+export async function shoot(a, b, priorId) {
   const ack = a.player().ack;
   const previous = b.player();
   await a.page.mouse.down();
@@ -195,7 +184,7 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
   const issues = [];
   const check = (value, message) => { if (!value) issues.push(`${key}: ${message}`); };
   const audioBeforeRespawn = await readAudio(a);
-  if (process.env.QA_BRUISEWORKS) {
+  if (presentation.separateScore) {
     check(hasCue(audioBeforeRespawn, 'hit'), 'shooter starts the isolated nonlethal hit cue');
     check(wound, 'victim ink is visible on the actual pre-respawn HUD frame');
     if (wound) {
@@ -215,7 +204,7 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
   const spread = [...new Map(a.snapshots.flatMap(s => s.shots).filter(s => s.player === a.id).map(s => [s.id, s])).values()];
   assert.ok(spread.some(s => s.kill && s.hit === b.id), 'shooter socket observes a real frag event');
   const audio = { shooter: await readAudio(a), victim: await readAudio(b) };
-  if (process.env.QA_BRUISEWORKS) {
+  if (presentation.separateScore) {
     const firing = [weapon, 'exchange'];
     const cues = { shooter: [...firing, 'kill'], victim: [...firing, 'injury', 'death', 'respawn'] };
     for (const [role, expected] of Object.entries(cues)) for (const cue of expected) {
