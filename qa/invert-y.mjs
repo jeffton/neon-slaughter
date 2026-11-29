@@ -109,6 +109,21 @@ try {
     results[name] = { normal, inverted };
     await client.context.close();
   }
+  const blocked = await openClient(browser, origin, 'storage-disabled', { width: 390, height: 640 }, { mobile: true });
+  await blocked.page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Site storage blocked', 'SecurityError'); },
+    });
+  });
+  await blocked.page.goto(origin);
+  await blocked.page.locator('#start:not([disabled])').waitFor();
+  assert.equal(await blocked.page.getByRole('checkbox', { name: 'Invert Y' }).isChecked(), false);
+  await blocked.page.locator('.invert-option').tap();
+  const temporary = await touch(blocked);
+  assert.ok(temporary.touch.pitch > 0, 'denied storage does not block gameplay or in-session inversion');
+  assert.deepEqual(blocked.errors, []);
+  results.storageDisabled = temporary;
+  await blocked.context.close();
   await writeFile(join(output, 'invert-y.json'), JSON.stringify(results, null, 2) + '\n');
   console.log(JSON.stringify(results, null, 2));
 } finally {

@@ -197,11 +197,20 @@ function toggleMute() {
 muteButton.onclick = toggleMute;
 const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
-invertY.checked = localStorage.getItem(invertKey) === "true";
+function invertPreference(value) {
+  try {
+    if (value === undefined) return localStorage.getItem(invertKey) === "true";
+    localStorage.setItem(invertKey, String(value));
+  } catch (error) {
+    if (error.name !== "SecurityError" && error.name !== "QuotaExceededError") throw error;
+    console.warn("Could not access the saved Invert Y preference.", error);
+  }
+}
+invertY.checked = invertPreference() === true;
 input.setInvertY(invertY.checked);
 invertY.onchange = () => {
   input.setInvertY(invertY.checked);
-  localStorage.setItem(invertKey, String(invertY.checked));
+  invertPreference(invertY.checked);
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
