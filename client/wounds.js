@@ -22,6 +22,23 @@ function inkStamp(seed) {
     ctx.restore();
   }
 
+  function spray(color, reach, breadth) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(150 - breadth, 0);
+    for (let i = -12; i <= 12; i++) {
+      const x = i / 12;
+      const depth = (1 - x * x) * reach * (0.48 + random() * 0.52);
+      ctx.quadraticCurveTo(150 + x * breadth - 3, depth + 5, 150 + x * breadth, depth);
+      ctx.lineTo(153 + x * breadth, depth * (0.35 + random() * 0.32));
+    }
+    ctx.lineTo(150 + breadth, 0);
+    ctx.closePath();
+    ctx.fill();
+  }
+  spray("#65091b", 69, 142);
+  spray("#ae1027", 56, 135);
+  spray("#d81b32", 39, 120);
   for (let i = 0; i < 45; i++) {
     const x = (random() - 0.5) * 250;
     const spread = Math.max(0.15, 1 - Math.abs(x) / 137);
@@ -93,7 +110,7 @@ export function createWounds(hud) {
     dirty = false;
     for (const [sector, m] of marks) {
       const age = now - m.start,
-        duration = 0.48 + m.weight * 0.42;
+        duration = 0.8 + m.weight * 0.4;
       if (age >= duration) {
         marks.delete(sector);
         continue;
@@ -102,12 +119,12 @@ export function createWounds(hud) {
       const dx = Math.sin(angle),
         dy = -Math.cos(angle);
       const radius = Math.min(w / (2 * Math.abs(dx)), h / (2 * Math.abs(dy)));
-      const scale = (Math.min(w, h) / 490) * (0.82 + 0.32 * m.weight);
+      const scale = (Math.min(w, h) / 440) * (0.91 + 0.19 * m.weight);
       ctx.save();
       ctx.translate(w / 2 + radius * dx, h / 2 + radius * dy);
       ctx.rotate(angle);
       ctx.scale(scale, scale * (0.88 + Math.min(age * 5, 0.24)));
-      ctx.globalAlpha = Math.min(0.97, (1 - age / duration) * 1.4);
+      ctx.globalAlpha = Math.min(1, (1 - age / duration) * 1.75);
       ctx.drawImage(m.stamp, -150, -9);
       ctx.restore();
       dirty = true;
