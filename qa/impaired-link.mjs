@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import * as arena from '../shared/arena.js';
+import { arenas } from '../shared/arena.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 
@@ -195,7 +195,7 @@ let browser, app, capture;
 let captureExit;
 try {
   await build({ plugins: [observeRender()], build: { outDir: dir, emptyOutDir: true } });
-  app = createArcServer({ dist: dir, game: new Game({ bots: 0, arena: { ...arena, spawns: [
+  app = createArcServer({ dist: dir, game: new Game({ bots: 0, arena: { ...arenas[0], spawns: [
     { x: -7, y: 0, z: 14.8, yaw: 0 }, { x: -7, y: 0, z: -14.8, yaw: 0 },
   ] } }) });
   app.server.listen(0, '127.0.0.1');

@@ -10,6 +10,7 @@ connections = {}
 SO_TIMESTAMPNS_NEW = 64
 SOL_PACKET = 263
 PACKET_STATISTICS = 6
+PACKET_IGNORE_OUTGOING = 23
 
 
 def finish(*_):
@@ -20,7 +21,9 @@ def finish(*_):
 
 signal.signal(signal.SIGTERM, finish)
 with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)) as sock:
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 1024 * 1024)
     sock.setsockopt(socket.SOL_SOCKET, SO_TIMESTAMPNS_NEW, 1)
+    sock.setsockopt(SOL_PACKET, PACKET_IGNORE_OUTGOING, 1)
     sock.bind(('lo', 0))
     epoch_offset = time.time_ns() - time.monotonic_ns()
     print('ready', flush=True)

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 import { Game } from '../server/game.js';
@@ -14,6 +15,9 @@ function profile(humans, arenaName, arena) {
   for (const id of ids) game.join(id);
   const costs = [];
   const sizes = [];
+  const attackers = new Set();
+  let shots = 0;
+  let hits = 0;
   let state;
   for (let tick = 0; tick < 3600; tick++) {
     const start = performance.now();
@@ -26,10 +30,24 @@ function profile(humans, arenaName, arena) {
       const size = Buffer.byteLength(snapshotWire(state));
       if (tick >= 600) sizes.push(size);
     }
-    if (tick >= 600) costs.push(performance.now() - start);
+    if (tick >= 600) {
+      costs.push(performance.now() - start);
+      for (const shot of game.shots) {
+        if (shot.tick !== state.tick) continue;
+        attackers.add(shot.player);
+        shots++;
+        if (shot.hit) hits++;
+      }
+    }
   }
+  assert.ok(ids.every(id => attackers.has(id)), `${arenaName}: not all human actors fired during the sample`);
+  assert.ok(hits > 0, `${arenaName}: no attack hit during the sample`);
   const sum = sizes.reduce((a, b) => a + b, 0);
-  return { arena: arenaName, humans, actors: state.players.length, tickP50ms: +percentile(costs,.50).toFixed(3), tickP99ms: +percentile(costs,.99).toFixed(3), snapshotKBpsPerClient: +(sum / sizes.length * 30 / 1000).toFixed(1) };
+  return {
+    arena: arenaName, humans, actors: state.players.length, shots, hits,
+    tickP50ms: +percentile(costs, .50).toFixed(3), tickP99ms: +percentile(costs, .99).toFixed(3),
+    snapshotKBpsPerClient: +(sum / sizes.length * 30 / 1000).toFixed(1),
+  };
 }
 
 const rosterSizes = process.argv.slice(2).map(Number);
