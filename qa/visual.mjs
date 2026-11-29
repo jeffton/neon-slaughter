@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
-import * as arena from '../shared/arena.js';
+import { arenaById } from '../shared/arena.js';
+const arena = arenaById('dispatch');
 import { Game } from '../server/game.js';
 import { WEAPONS } from '../shared/weapons.js';
 import { until } from './browser.mjs';

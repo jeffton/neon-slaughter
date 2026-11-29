@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import * as arena from '../shared/arena.js';
+import { arenaById } from '../shared/arena.js';
+const arena = arenaById('dispatch');
 import { Game } from '../server/game.js';
 import { until } from './browser.mjs';
 import { layout } from './controls.mjs';

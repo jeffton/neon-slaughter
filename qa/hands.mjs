@@ -6,7 +6,8 @@ import { join, resolve } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { createArcServer } from '../server/main.js';
 import { Game } from '../server/game.js';
-import * as arena from '../shared/arena.js';
+import { arenaById } from '../shared/arena.js';
+const arena = arenaById('dispatch');
 import { WEAPONS } from '../shared/weapons.js';
 import { distance, startTouch, until } from './browser.mjs';
 

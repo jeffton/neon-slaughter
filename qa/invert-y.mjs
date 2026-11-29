@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { chromium } from 'playwright';
 import { createArcServer } from '../server/main.js';
 import { Game } from '../server/game.js';
-import * as arena from '../shared/arena.js';
+import { arenaById } from '../shared/arena.js';
+const arena = arenaById('dispatch');
 import { openClient, startTouch, until } from './browser.mjs';
 
 const output = process.env.QA_OUTPUT ?? 'test-results/invert-y';
