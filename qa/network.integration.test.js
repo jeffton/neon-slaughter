@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { test } from 'node:test';
 import { setInterval, setTimeout as delay } from 'node:timers/promises';
 import { WebSocket, WebSocketServer } from 'ws';
+import { createInput } from '../client/input.js';
 import { createNetwork } from '../client/network.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
@@ -166,9 +167,10 @@ test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', a
   const previousId = client.id;
   const initialPlayer = playerIn(initial, previousId);
   client.step({ ...neutral, x: 1 });
-  assert.ok(playerIn(client.sample(), previousId).x > initialPlayer.x, 'local movement present before any incoming ack');
+  client.step({ ...neutral, x: 1 });
+  assert.ok(playerIn(client.sample(), previousId).x - initialPlayer.x > 0.25, 'both fixed steps predict before RTT in one 30 FPS frame');
   assert.equal(playerIn(wire, previousId).x, initialPlayer.x);
-  for (let i = 0; i < 20; i++) client.step({ ...neutral, jump: i === 5, fire: i === 8 });
+  for (let i = 0; i < 20; i++) client.step({ ...neutral, jump: i === 5, firePressed: i === 8 });
   await until(() => link.inputs.length === 1, 'render catch-up does not send a burst');
   await delay(20);
   client.step(neutral);
@@ -194,6 +196,36 @@ test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', a
   await until(() => !playerIn(peer.state, rejoined), 'permanent close removes player from other peer');
 });
 
+test('sustained 30 FPS predicts every tick and reconciles covered durations over 90 ms RTT', async (t) => {
+  const endpoint = await listen(t, new Game({ bots: 0 }));
+  const link = await impairedLink(t, endpoint);
+  let wire;
+  const client = createNetwork({ url: link.endpoint, onState: (state) => { wire = state; } });
+  t.after(() => client.close());
+  await until(() => client.sample(), 'initial pose received');
+  const x = () => playerIn(client.sample(), client.id).x;
+  const origin = x();
+  let priorAck = 0;
+  for (let frame = 0; frame < 5; frame++) {
+    const before = x();
+    client.step({ ...neutral, x: 1 });
+    client.step({ ...neutral, x: 1 });
+    assert.ok(Math.abs(x() - before - 0.28) < 0.015, 'each visual frame predicts both physics steps');
+    const local = playerIn(wire, client.id);
+    if (local.ack > priorAck) assert.ok(local.ackTick <= wire.tick);
+    priorAck = local.ack;
+    await delay(34);
+  }
+  client.step(neutral);
+  client.step(neutral);
+  const stopped = await until(() => {
+    const local = playerIn(wire, client.id);
+    return local.ack === 6 && Math.abs(x() - local.x) < 0.015 && local;
+  }, 'queued movement settles to authoritative final position without double motion');
+  assert.ok(stopped.x - origin > 1 && stopped.x - origin < 1.8);
+  assert.equal(link.inputs.length, 6, 'two steps per frame still produce one wire packet');
+});
+
 test('bursts coalesce to current controls without dropping jump or fire or retaining old lives', async (t) => {
   const game = new Game({ bots: 0 });
   const received = [];
@@ -204,7 +236,18 @@ test('bursts coalesce to current controls without dropping jump or fire or retai
   };
   const peer = await connect(t, await listen(t, game));
   await until(() => peer.player.grounded, 'player is grounded before buffered jump');
-  for (let i = 0; i < 40; i++) peer.send({ x: 1, fire: i === 6, jump: i === 8 });
+  const pongs = [];
+  const controlPongs = [];
+  peer.socket.on('pong', (payload) => controlPongs.push(payload[0]));
+  peer.socket.on('message', (bytes) => {
+    const message = JSON.parse(bytes);
+    if (message.t === 'pong') pongs.push(message.n);
+  });
+  for (let i = 0; i < 40; i++) {
+    peer.send({ x: 1, fire: i === 6, jump: i === 8 });
+    peer.socket.send(JSON.stringify({ t: 'ping', n: i }));
+    peer.socket.ping(Buffer.from([i]));
+  }
   const latest = peer.send({ yaw: 0.5 });
   peer.send({ life: peer.player.life - 1, x: -1, fire: true, jump: true });
   await until(() => peer.player.ack === latest, 'burst acknowledges newest valid command without disconnect');
@@ -215,10 +258,48 @@ test('bursts coalesce to current controls without dropping jump or fire or retai
   assert.ok(received.length < 5, 'simulation does not queue burst-sized historical controls');
   assert.equal(received.filter(({ jump }) => jump).length, 1);
   assert.equal(received.filter(({ firePressed }) => firePressed).length, 1);
+  await until(() => pongs.includes(39) && controlPongs.includes(39), 'ping bursts report newest tokens');
+  assert.ok(pongs.length < 5 && controlPongs.length < 5, 'both kinds of pong work are coalesced to simulation cadence');
   assert.ok(received.every(({ receivedTick, tick }) => receivedTick <= tick));
   await until(() => peer.player.y > 0 && game.shots.length > 0, 'authoritative jump and fire occurred');
   await delay(270);
   assert.equal(game.event, 1, 'coalesced release does not keep firing after the pulse');
+});
+
+test('touch button events retain a new press after a release between fixed steps', () => {
+  const fire = new EventTarget();
+  fire.setPointerCapture = () => {};
+  const stick = new EventTarget();
+  stick.querySelector = () => ({ style: {} });
+  const window = new EventTarget();
+  const mock = {
+    addEventListener: window.addEventListener.bind(window),
+    document: {
+      querySelector: () => stick,
+      getElementById: (id) => id === 'fire' ? fire : new EventTarget(),
+    },
+  };
+  const original = Object.getOwnPropertyDescriptors(globalThis);
+  try {
+    Object.assign(globalThis, mock);
+    const input = createInput(new EventTarget());
+    input.start(false);
+    fire.dispatchEvent(new Event('pointerdown'));
+    const held = input.sample();
+    assert.deepEqual([held.fire, held.firePressed], [true, true]);
+    fire.dispatchEvent(new Event('pointerup'));
+    fire.dispatchEvent(new Event('pointerdown'));
+    fire.dispatchEvent(new Event('pointerup'));
+    const tap = input.sample();
+    assert.equal(tap.fire, false);
+    assert.equal(tap.firePressed, true);
+    assert.equal(input.sample().firePressed, false);
+  } finally {
+    for (const key of Object.keys(mock)) {
+      if (original[key]) Object.defineProperty(globalThis, key, original[key]);
+      else delete globalThis[key];
+    }
+  }
 });
 
 function attemptSeat(t, endpoint) {

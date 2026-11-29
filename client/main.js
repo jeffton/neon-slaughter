@@ -169,7 +169,7 @@ function frame(now) {
         ? input.sample()
         : { ...input.angles, x: 0, z: 0, jump: false, fire: false };
       net.step(command);
-      if (net.sample() && command.fire && now - lastFire >= fireRates[weapon]) {
+      if ((command.fire || command.firePressed) && net.sample() && now - lastFire >= fireRates[weapon]) {
         lastFire = now;
         kick = 1;
         audio.shot(weapon);

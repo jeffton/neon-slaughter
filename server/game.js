@@ -38,8 +38,8 @@ function spawnCandidates(arena, rivals) {
   const safe = [...neighbors, ...arena.navNodes].filter(s => standable(s, arena.boxes) && !occupied(s, rivals));
   return safe.length ? safe : arena.spawns;
 }
-const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, vy, grounded }) =>
-  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, vy, grounded });
+const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded }) =>
+  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded });
 
 export class Game {
   constructor({ bots = 2, arena = defaultArena } = {}) {
@@ -122,6 +122,7 @@ export class Game {
       const cmd = queue.pending;
       queue.pending = null;
       p.ack = cmd.seq;
+      p.ackTick = this.tick;
       queue.lastTick = this.tick;
       queue.current = { ...cmd, jump: false, firePressed: false, receivedTick: undefined };
       cmd.fire ||= cmd.firePressed;
@@ -163,7 +164,10 @@ export class Game {
     });
     const queue = this.inputs.get(p.id);
     if (queue) {
-      if (queue.pending) p.ack = queue.pending.seq;
+      if (queue.pending) {
+        p.ack = queue.pending.seq;
+        p.ackTick = this.tick;
+      }
       queue.pending = null;
       queue.current = neutral(yaw);
       queue.lastTick = -Infinity;

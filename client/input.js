@@ -158,7 +158,8 @@ export function createInput(canvas) {
         x: x / n,
         z: z / n,
         jump: active && (jump || jumpPulse || !!g?.buttons[0]?.pressed),
-        fire: active && (fire || firePulse || !!g?.buttons[7]?.pressed),
+        fire: active && (fire || !!g?.buttons[7]?.pressed),
+        firePressed: active && firePulse,
       };
       jumpPulse = firePulse = false;
       return result;

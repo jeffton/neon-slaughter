@@ -76,8 +76,12 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     const local = state.players.find((player) => player.id === id);
     if (!local) return;
     const sameLife = predicted?.life === local.life;
-    pending = sameLife ? pending.filter((command) => command.seq > local.ack) : [];
-    const next = pending.reduce((pose, command) => move(pose, command, DT), local);
+    pending = sameLife ? pending.filter((group) => group.seq >= local.ack) : [];
+    let next = local;
+    for (const group of pending) {
+      const covered = group.seq === local.ack ? state.tick - local.ackTick + 1 : 0;
+      for (let i = covered; i < group.steps.length; i++) next = move(next, group.steps[i], DT);
+    }
     if (sameLife) {
       const previous = correction ? correctionAt(now) : { x: 0, y: 0, z: 0 };
       correction = {
@@ -192,26 +196,31 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   return {
     get id() { return id; },
     get latency() { return latency; },
-    step({ yaw, pitch, x, z, jump, fire }) {
+    step({ yaw, pitch, x, z, jump, fire, firePressed }) {
       if (!predicted || socket.readyState !== WebSocket.OPEN) return;
       jumpPulse ||= jump;
-      firePulse ||= fire && !previousFire;
+      firePulse ||= firePressed || (fire && !previousFire);
       previousFire = fire;
-      const now = performance.now();
-      if (now < nextInputAt || pending.length >= MAX_UNACKNOWLEDGED || socket.bufferedAmount) return;
-      nextInputAt = Math.max(nextInputAt + INPUT_MS, now + INPUT_MS / 2);
       const scale = Math.max(1, Math.hypot(x, z));
-      const command = {
-        t: 'input', seq: ++seq, life: predicted.life, yaw: yaw % (2 * Math.PI),
-        pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
-        x: x / scale, z: z / scale, jump: jumpPulse, fire,
-        firePressed: firePulse,
+      const step = {
+        yaw: yaw % (2 * Math.PI), pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
+        x: x / scale, z: z / scale, jump,
       };
-      jumpPulse = false;
-      firePulse = false;
-      socket.send(JSON.stringify(command));
-      pending.push(command);
-      predicted = move(predicted, command, DT);
+      const now = performance.now();
+      if (now >= nextInputAt && pending.length < MAX_UNACKNOWLEDGED && !socket.bufferedAmount) {
+        nextInputAt = Math.max(nextInputAt + INPUT_MS, now + INPUT_MS / 2);
+        socket.send(JSON.stringify({
+          ...step, t: 'input', seq: ++seq, life: predicted.life, jump: jumpPulse, fire, firePressed: firePulse,
+        }));
+        jumpPulse = false;
+        firePulse = false;
+        pending.push({ seq, steps: [] });
+      }
+      const group = pending.at(-1);
+      if (group && group.steps.length < MAX_UNACKNOWLEDGED) {
+        group.steps.push(step);
+        predicted = move(predicted, step, DT);
+      }
     },
     sample,
     close() {

@@ -61,7 +61,7 @@ function ping(socket, peer) {
 }
 
 export function attachTransport(server, game) {
-  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PACKET_BYTES });
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PACKET_BYTES, autoPong: false });
   const peers = new Map();
   let previous = performance.now();
   let accumulator = 0;
@@ -85,9 +85,10 @@ export function attachTransport(server, game) {
     const id = randomUUID();
     game.join(id);
     const peer = {
-      id, pending: null, seq: -1, seenPong: performance.now(), fire: false,
+      id, pending: null, seq: -1, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
     };
     peers.set(socket, peer);
+    socket.on('ping', (payload) => { peer.controlPong = payload; });
     socket.on('pong', (token) => {
       if (!peer.challenge?.token.equals(token)) return;
       peer.seenPong = performance.now();
@@ -106,7 +107,7 @@ export function attachTransport(server, game) {
         return;
       }
       if (command.t === 'ping') {
-        if (!socket.bufferedAmount) socket.send(JSON.stringify({ t: 'pong', n: command.n }));
+        peer.pong = command.n;
       } else if (command.seq > peer.seq && command.life === peer.life) {
         peer.seq = command.seq;
         command.receivedTick = game.tick;
@@ -121,7 +122,16 @@ export function attachTransport(server, game) {
   });
 
   function tick() {
-    for (const peer of peers.values()) {
+    for (const [socket, peer] of peers) {
+      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (peer.controlPong !== null && !socket.bufferedAmount) {
+        socket.pong(peer.controlPong);
+        peer.controlPong = null;
+      }
+      if (peer.pong !== null && !socket.bufferedAmount) {
+        socket.send(JSON.stringify({ t: 'pong', n: peer.pong }));
+        peer.pong = null;
+      }
       const command = peer.pending;
       if (!command) continue;
       peer.pending = null;
