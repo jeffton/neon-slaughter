@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+root=/var/www/arcspool
+unit=arcspool.service
+unit_path=/etc/systemd/system/$unit
+hostname=arcspool.roybot.se
+site=/etc/nginx/sites-available/$hostname
+enabled=/etc/nginx/sites-enabled/$hostname
+local_origin=http://127.0.0.1:3161
+previous=''
+nginx_reloaded=no
+
+stage_release() {
+    local repo rev stage
+    repo=$(git rev-parse --show-toplevel)
+    rev=$(git -C "$repo" rev-parse --verify "$1^{commit}")
+    stage=$(mktemp -d /var/tmp/arcspool-stage.XXXXXXXX)
+    trap 'trash -- "$stage"' ERR
+    git -C "$repo" archive "$rev" | tar -xf - -C "$stage"
+    printf '%s\n' "$rev" > "$stage/REVISION"
+    (
+        cd "$stage"
+        npm ci --ignore-scripts
+        npm run build
+        npm prune --omit=dev --ignore-scripts
+    ) >&2
+    node --check "$stage/server/main.js"
+    node --check "$stage/ops/smoke.mjs"
+    trap - ERR
+    printf '%s\n' "$stage"
+}
+
+point_current() {
+    ln -s -- "$1" "$root/.current-next"
+    mv -Tf -- "$root/.current-next" "$root/current"
+}
+
+rollback() {
+    local status=$1
+    trap - EXIT
+    set +e
+    printf 'Activation failed; restoring previous ARC SPOOL routing.\n' >&2
+    if [[ -L $root/.current-next ]]; then unlink "$root/.current-next"; fi
+    if [[ -n $previous ]]; then
+        point_current "$previous" && systemctl restart "$unit"
+    else
+        systemctl disable --now "$unit"
+        if [[ -L $enabled ]]; then unlink "$enabled"; fi
+        if [[ -e $site ]]; then unlink "$site"; fi
+        if [[ -e $unit_path ]]; then unlink "$unit_path"; fi
+        if [[ -L $root/current ]]; then unlink "$root/current"; fi
+        systemctl daemon-reload
+        if [[ $nginx_reloaded == yes ]]; then nginx -t && systemctl reload nginx; fi
+    fi
+    exit "$status"
+}
+
+public_smoke() {
+    local release=$1 delay
+    for delay in 0 1 2 4; do
+        sleep "$delay"
+        if runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "https://$hostname"; then return 0; fi
+    done
+    return 1
+}
+
+activate() {
+    local stage rev release path unit_digest site_digest
+    [[ $EUID == 0 ]] || { echo 'Run activate with sudo.' >&2; exit 1; }
+    stage=$(realpath -- "$1")
+    [[ $stage =~ ^/var/tmp/arcspool-stage\.[[:alnum:]]{8}$ ]]
+    rev=$2
+    unit_digest=$3
+    site_digest=$4
+    [[ $rev =~ ^[a-f0-9]{40}$ && $(<"$stage/REVISION") == "$rev" ]]
+    [[ $unit_digest =~ ^[a-f0-9]{64}$ && $site_digest =~ ^[a-f0-9]{64}$ ]]
+    release=$root/releases/$rev
+
+    exec 9>/run/lock/arcspool-deploy.lock
+    flock -n 9
+    [[ ! -e $release && ! -L $release && ! -e $root/.current-next && ! -L $root/.current-next ]]
+    if [[ -L $root/current ]]; then
+        previous=$(readlink "$root/current")
+        [[ $previous =~ ^releases/[a-f0-9]{40}$ && -d $root/$previous ]]
+        [[ -L $enabled && $(readlink "$enabled") == "$site" ]]
+        cmp "$stage/ops/arcspool.service" "$unit_path"
+        cmp "$stage/ops/arcspool.nginx" "$site"
+    else
+        for path in "$root/current" "$site" "$enabled" "$unit_path"; do
+            [[ ! -e $path && ! -L $path ]]
+        done
+        [[ -z $(ss -Hltn 'sport = :3161') ]] || { echo 'Port 3161 is already occupied.' >&2; exit 1; }
+    fi
+
+    install -d -m 0755 "$root" "$root/releases" "$release"
+    cp -R -- "$stage/." "$release/"
+    chmod -R a+rX,go-w "$release"
+    printf '%s  %s\n' "$unit_digest" "$release/ops/arcspool.service" \
+        "$site_digest" "$release/ops/arcspool.nginx" | sha256sum --check --status
+
+    trap 'rollback "$?"' EXIT
+    if [[ -z $previous ]]; then
+        install -m 0644 "$release/ops/arcspool.service" "$unit_path"
+        install -m 0644 "$release/ops/arcspool.nginx" "$site"
+        systemctl daemon-reload
+    fi
+    point_current "releases/$rev"
+    systemctl restart "$unit"
+    curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 "$local_origin/healthz" >/dev/null
+    runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "$local_origin"
+
+    if [[ -z $previous ]]; then
+        ln -s -- "$site" "$enabled"
+        nginx -t
+        nginx_reloaded=yes
+        systemctl reload nginx
+    fi
+    public_smoke "$release"
+    if [[ -z $previous ]]; then systemctl enable "$unit"; fi
+    trap - EXIT
+    printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"
+}
+
+case "${1:-}" in
+    stage) [[ $# == 2 ]]; stage_release "$2" ;;
+    activate) [[ $# == 5 ]]; activate "$2" "$3" "$4" "$5" ;;
+    *) printf 'Usage: %s stage COMMIT | activate STAGE_DIR COMMIT UNIT_SHA256 NGINX_SHA256\n' "$0" >&2; exit 2 ;;
+esac

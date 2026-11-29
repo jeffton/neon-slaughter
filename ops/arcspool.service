@@ -1,0 +1,17 @@
+[Unit]
+Description=ARC SPOOL
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/var/www/arcspool/current
+Environment=NODE_ENV=production HOST=127.0.0.1 PORT=3161
+ExecStart=/usr/bin/node server/main.js
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target
