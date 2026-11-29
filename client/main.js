@@ -14,6 +14,7 @@ import { createEffects } from "./effects.js";
 import { createCombatEvents } from "./combat-events.js";
 import { createWounds } from "./wounds.js";
 import { createDeathBlink } from "./death-blink.js";
+import { createCorpsePresentation } from "./corpse.js";
 import "./wounds.css";
 import { finishArena } from "./finish.js";
 import { EYE_HEIGHT } from "../shared/motion.js";
@@ -55,6 +56,13 @@ const effects = createEffects(scene, camera, (id) => {
 });
 const combatEvents = createCombatEvents();
 const remoteShots = new Map();
+const corpses = createCorpsePresentation(scene, (id, life) => {
+  const avatar = avatars.get(id);
+  if (avatar?.userData.life !== life) return;
+  avatars.delete(id);
+  remoteShots.delete(id);
+  return avatar;
+});
 let net,
   kick = 0,
   last = performance.now(),
@@ -89,6 +97,7 @@ function disconnect() {
   effects.reset();
   wounds.clear();
   deathBlink.reset();
+  corpses.reset();
   previousPlayers = [];
   audio.clearPendingShot();
   audio.suspend();
@@ -113,6 +122,7 @@ function enter(pointer = true) {
         const playing =
           !document.hidden && overlay.classList.contains("hidden");
         combatEvents.observe(state, playing);
+        corpses.observe(state.players, net?.id, playing, performance.now() / 1000);
         const me = state.players.find((p) => p.id === net?.id);
         if (me) {
           const { died, spawned } = deathBlink.observe(me, playing);
@@ -152,6 +162,7 @@ function enter(pointer = true) {
           effects.reset();
           wounds.clear();
           deathBlink.reset();
+          corpses.reset();
           previousPlayers = [];
           combatEvents.reset();
           remoteShots.clear();
@@ -187,6 +198,7 @@ muteButton.onclick = toggleMute;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     deathBlink.cancel();
+    corpses.clear();
     if (spawnView) spawnView.cue = false;
     combatEvents.discard();
     audio.suspend();
@@ -204,6 +216,7 @@ document.addEventListener("pointerlockchange", () => {
   ) {
     input.clear();
     deathBlink.cancel();
+    corpses.clear();
     if (spawnView) spawnView.cue = false;
     combatEvents.discard();
     audio.suspend();
@@ -272,16 +285,20 @@ function frame(now) {
       showRecord(me.kills, me.deaths);
       document.querySelector("#weapon").textContent = weapon.toUpperCase();
     }
+    corpses.present(now / 1000, camera.position);
     const ids = new Set();
     for (const p of state.players) {
       if (p.id === net.id || p.respawnAt) continue;
       ids.add(p.id);
-      if (!avatars.has(p.id)) {
-        const avatar = createAvatar(p.bot);
+      let avatar = avatars.get(p.id);
+      if (avatar?.userData.life !== p.life) {
+        if (avatar) disposeAvatar(avatar);
+        remoteShots.delete(p.id);
+        avatar = createAvatar(p.bot);
         scene.add(avatar);
         avatars.set(p.id, avatar);
       }
-      updateAvatar(avatars.get(p.id), p, now / 1000, camera.position);
+      updateAvatar(avatar, p, now / 1000, camera.position);
     }
     for (const [id, obj] of avatars)
       if (!ids.has(id)) {

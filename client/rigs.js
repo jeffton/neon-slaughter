@@ -99,14 +99,21 @@ export function createPickup(weapon) {
 }
 export function createAvatar(bot) {
   const group = new T.Group();
-  const { pack, mount, animate, setDistant } = createCharacter(bot);
+  const { pack, mount, animate, collapse, setDistant } = createCharacter(bot);
   group.add(pack);
   const outlines = [];
   pack.traverse(part => {
     if (part.name === 'Ink') outlines.push(part);
   });
-  group.userData = { mount, animate, setDistant, outlines, distant: false, phase: 0, t: null, last: new T.Vector2() };
+  group.userData = { mount, animate, collapse, setDistant, outlines, distant: false, phase: 0, t: null, last: new T.Vector2() };
   return group;
+}
+export function collapseAvatar(group, pose) {
+  const a = group.userData;
+  group.position.set(pose.x, pose.y, pose.z);
+  group.rotation.y = pose.yaw;
+  equip(a, pose.weapon);
+  return a.collapse(pose.deaths % 2 ? 1 : -1);
 }
 export function getAvatarMuzzle(group) {
   return group.userData.mount.getObjectByName('muzzle-tip');
@@ -151,6 +158,7 @@ export function updateAvatar(g, p, clock, viewpoint) {
   const dt = Math.min(0.1, Math.max(0.001, clock - (a.t ?? clock)));
   a.phase += Math.min(d, 0.5) * 4.1;
   a.t = clock;
+  a.life = p.life;
   a.last.set(p.x, p.z);
   g.position.set(p.x, p.y, p.z);
   g.rotation.y = p.yaw;

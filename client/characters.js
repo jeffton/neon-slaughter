@@ -160,6 +160,64 @@ function poseArm(arm, mount, pitch) {
   palm.bone.quaternion.copy(inverse.multiply(humanoidWorld).multiply(tilt).multiply(twist).multiply(palm.world));
 }
 
+function slackArm(arm, pack, side) {
+  const { upper, fore, palm } = arm;
+  const nodes = [upper, fore];
+  const from = nodes.map(({ bone }) => bone.quaternion.clone());
+  direct(upper, fore, pack.localToWorld(new T.Vector3(side * 0.37, 1.18, 0.11)));
+  direct(fore, palm, pack.localToWorld(new T.Vector3(side * 0.45, 0.98, 0.12)));
+  const to = nodes.map(({ bone }) => bone.quaternion.clone());
+  nodes.forEach(({ bone }, i) => bone.quaternion.copy(from[i]));
+  return progress => nodes.forEach(({ bone }, i) => bone.quaternion.slerpQuaternions(from[i], to[i], progress));
+}
+
+function collapseRiveter(scene, pack, mount, arms, side) {
+  arms[0].palm.bone.attach(mount);
+  const looseArms = arms.map((arm, i) => slackArm(arm, pack, i === 0 ? 1 : -1));
+  const hip = new T.Vector3(0, 0.85, 0);
+  const rotatedHip = new T.Vector3();
+  const axis = new T.Vector3(0.95, 0, -side * 0.31).normalize();
+  const startY = pack.position.y;
+  const posture = [
+    ['pelvis', 0.10, 0.02, side * 0.08],
+    ['spine_01', 0.23, -0.07, -side * 0.08],
+    ['spine_03', 0.12, 0.09, side * 0.13],
+    ['Head', 0.18, 0.16, side * 0.19],
+    ['thigh_r', 0.48, 0.12, -0.16], ['calf_r', -0.90, -0.09, 0], ['foot_r', 0.24, 0.05, 0],
+    ['thigh_l', 0.34, 0.10, 0.20], ['calf_l', -0.69, -0.19, 0], ['foot_l', 0.18, 0.09, 0],
+  ].map(([name, load, rest, roll]) => {
+    const bone = scene.getObjectByName(name);
+    return { bone, base: bone.quaternion.clone(), load, rest, roll };
+  });
+  const contact = [['foot_r', 0.10], ['foot_l', 0.10], ['ball_r', 0.05], ['ball_l', 0.05],
+    ['spine_03', 0.14], ['lowerarm_r', 0.045], ['lowerarm_l', 0.045]]
+    .map(([name, radius]) => [scene.getObjectByName(name), radius]);
+  const point = new T.Vector3();
+  return (progress) => {
+    const { smoothstep } = T.MathUtils;
+    const yieldKnees = smoothstep(progress, 0, 0.32) * (1 - smoothstep(progress, 0.38, 0.92));
+    const fall = smoothstep(progress, 0.12, 0.92);
+    const sink = smoothstep(progress, 0, 0.88);
+    const settle = 0.025 * Math.sin(Math.PI * smoothstep(progress, 0.84, 1));
+    for (const { bone, base, load, rest, roll } of posture) {
+      bone.quaternion.copy(base);
+      bone.rotateX(yieldKnees * load + fall * rest);
+      bone.rotateZ(fall * roll);
+    }
+    for (const arm of looseArms) arm(smoothstep(progress, 0.20, 0.94));
+    pack.quaternion.setFromAxisAngle(axis, 1.60 * fall);
+    pack.position.copy(hip).sub(rotatedHip.copy(hip).applyQuaternion(pack.quaternion));
+    pack.position.x += side * 0.17 * fall;
+    pack.position.y += startY * (1 - fall) - 0.64 * sink + settle;
+    pack.position.z += 0.15 * fall;
+    let bottom = 0;
+    for (const [bone, radius] of contact) {
+      bottom = Math.min(bottom, bone.getWorldPosition(point).y - pack.parent.position.y - radius);
+    }
+    pack.position.y -= Math.min(0, bottom + 0.028) * smoothstep(progress, 0, 0.17);
+  };
+}
+
 function buildRiveter() {
   const scene = clone(models.worker.scene);
   scene.updateMatrixWorld(true);
@@ -185,7 +243,9 @@ function buildRiveter() {
   mount.position.set(0.104, 1.204, -0.245);
   pack.add(scene, mount);
   let previousPitch;
-  return { pack, mount, setDistant, animate(pitch, _dt, speed, phase) {
+  return { pack, mount, setDistant,
+    collapse: side => collapseRiveter(scene, pack, mount, arms, side),
+    animate(pitch, _dt, speed, phase) {
     const stride = Math.min(speed * 0.15, 0.59);
     pack.position.y = Math.sin(phase * 2) * stride * 0.032;
     legs.forEach(([thigh, knee, foot], i) => {
@@ -220,17 +280,38 @@ function buildLoader() {
   pack.add(scene, mount);
   joint.worldToLocal(offset);
   const mixer = new T.AnimationMixer(scene);
-  const idle = mixer.clipAction(models.yard.animations.find(clip => clip.name === 'Idle')).play();
-  const run = mixer.clipAction(models.yard.animations.find(clip => clip.name === 'Run')).play();
-  return { pack, mount, animate(pitch, dt, speed) {
-    const walking = Math.min(1, speed * 0.8);
-    idle.setEffectiveWeight(1 - walking);
-    run.setEffectiveWeight(walking).setEffectiveTimeScale(0.83 + walking * 0.25);
-    mixer.update(dt);
+  const action = name => mixer.clipAction(models.yard.animations.find(clip => clip.name === name));
+  const idle = action('Idle').play();
+  const run = action('Run').play();
+  function aimTool(pitch) {
     joint.localToWorld(mount.position.copy(offset));
     pack.worldToLocal(mount.position);
     mount.rotation.x = pitch;
-  } };
+  }
+  return { pack, mount,
+    collapse() {
+      const off = action('TurnOff').reset().setLoop(T.LoopOnce, 1).play();
+      const walking = run.getEffectiveWeight();
+      const pitch = mount.rotation.x;
+      off.paused = true;
+      return progress => {
+        const blend = T.MathUtils.smoothstep(progress, 0, 0.24);
+        idle.setEffectiveWeight((1 - walking) * (1 - blend));
+        run.setEffectiveWeight(walking * (1 - blend));
+        off.setEffectiveWeight(blend);
+        off.time = progress * off.getClip().duration;
+        mixer.update(0);
+        aimTool(pitch * (1 - blend) - 0.28 * progress);
+      };
+    },
+    animate(pitch, dt, speed) {
+      const walking = Math.min(1, speed * 0.8);
+      idle.setEffectiveWeight(1 - walking);
+      run.setEffectiveWeight(walking).setEffectiveTimeScale(0.83 + walking * 0.25);
+      mixer.update(dt);
+      aimTool(pitch);
+    },
+  };
 }
 
 export function createCharacter(bot) {

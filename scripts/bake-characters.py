@@ -278,7 +278,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=True)
     worker.pack(args.output / 'riveter.glb', dict([fabric, worker.paint(0, hair_paint, 512)]))
     hair.pack(args.output / 'riveter-hair.glb', dict([hair.paint(0, hair_paint, 512)]))
-    bot.doc['animations'] = [a for a in bot.doc['animations'] if a['name'] in ('Idle', 'Run')]
+    bot.doc['animations'] = [a for a in bot.doc['animations'] if a['name'] in ('Idle', 'Run', 'TurnOff')]
     bot.pack(args.output / 'yard-loader.glb', dict([bot.paint(0, loader_paint, 1024)]))
 
 
