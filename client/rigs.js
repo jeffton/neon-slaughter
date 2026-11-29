@@ -4,6 +4,7 @@ import {
   buildWeapon, createMuzzleFlash, createMuzzleTip, updateMuzzleFlash, weaponKick,
 } from './weapon-art.js';
 import { createCharacter } from './characters.js';
+import { DT } from '../shared/motion.js';
 export { prepareAvatars } from './characters.js';
 
 const bevel = new T.SphereGeometry(0.5, 8, 5);
@@ -187,21 +188,54 @@ export function createViewGun(camera) {
   });
   keepInFront(hands);
   g.userData.foreground = true;
+  g.userData.walk = {
+    phase: 0, pace: 0, slide: 0, clock: 0,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)'),
+  };
   g.add(hands);
   g.scale.setScalar(0.74);
   camera.add(g);
   updateViewGun(g, 'stitch', 0, 0);
   return g;
 }
-export function updateViewGun(g, weapon, clock, kick) {
+function advanceWalk(walk, movement, clock, yaw) {
+  const previous = walk.movement;
+  const dt = Math.min(0.1, clock - walk.clock);
+  walk.movement = movement;
+  walk.clock = clock;
+  if (walk.reduced.matches || !movement || movement.id !== previous?.id || movement.life !== previous?.life) {
+    walk.pace = walk.slide = walk.phase = 0;
+    return;
+  }
+  const age = Math.max(0, clock - movement.at);
+  const fraction = Math.min(1, age / DT);
+  const speed = age < 2 * DT ? movement.stepDistance / DT : 0;
+  const lateral = speed > 0 ? (movement.dx * Math.cos(yaw) - movement.dz * Math.sin(yaw)) / DT : 0;
+  const blend = 1 - Math.exp(-dt * 16);
+  walk.phase = (movement.distance - movement.stepDistance * (1 - fraction)) * (2 * Math.PI / 5);
+  walk.pace += (speed - walk.pace) * blend;
+  walk.slide += (lateral - walk.slide) * blend;
+}
+
+export function updateViewGun(g, weapon, clock, kick, movement) {
   equip(g.userData, weapon);
   updateMuzzleFlash(g.userData.flash, weapon, clock, kick);
-  const aspect = g.parent.aspect;
+  const { aspect, rotation } = g.parent;
+  const walk = g.userData.walk;
+  advanceWalk(walk, movement, clock, rotation.y);
+  const strength = Math.min(1, walk.pace / 8);
+  const strafe = T.MathUtils.clamp(walk.slide / 8, -1, 1);
+  const sway = Math.sin(walk.phase) * strength;
+  const step = Math.cos(walk.phase * 2) * strength;
   const recoil = weaponKick(weapon);
   g.position.set(
-    Math.min(0.17, 0.147 * aspect) + Math.sin(clock * 1.37) * 0.002,
-    -0.18 + Math.sin(clock * 1.85) * 0.002 + kick * recoil.lift,
-    -0.47 + kick * recoil.recoil,
+    Math.min(0.17, 0.147 * aspect) + sway * 0.009 - strafe * 0.006,
+    -0.18 + step * 0.010 + kick * recoil.lift,
+    -0.47 - step * 0.004 + kick * recoil.recoil,
   );
-  g.rotation.set(-0.055 + kick * recoil.pitch, 0.30, -0.045 + kick * recoil.roll);
+  g.rotation.set(
+    -0.055 + step * 0.008 + kick * recoil.pitch,
+    0.30,
+    -0.045 + sway * 0.012 - strafe * 0.013 + kick * recoil.roll,
+  );
 }

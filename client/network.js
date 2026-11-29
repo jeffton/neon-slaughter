@@ -39,6 +39,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   let pingSeq = 0;
   let pingSent;
   let predicted;
+  let movement;
   let correction;
   let latest;
   let frames = [];
@@ -57,6 +58,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     pingSent = undefined;
     latest = undefined;
     predicted = undefined;
+    movement = undefined;
     correction = undefined;
     frames = [];
     pending = [];
@@ -92,6 +94,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       };
     } else {
       correction = undefined;
+      movement = undefined;
       jumpPulse = false;
       firePulse = false;
     }
@@ -196,6 +199,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   return {
     get id() { return id; },
     get latency() { return latency; },
+    get movement() { return movement; },
     step({ yaw, pitch, x, z, jump, fire, firePressed }) {
       if (!predicted || socket.readyState !== WebSocket.OPEN) return;
       jumpPulse ||= jump;
@@ -219,7 +223,16 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       const group = pending.at(-1);
       if (group && group.steps.length < MAX_UNACKNOWLEDGED) {
         group.steps.push(step);
-        predicted = move(predicted, step, DT);
+        const before = predicted;
+        predicted = move(before, step, DT);
+        const grounded = before.grounded && predicted.grounded;
+        const dx = grounded ? predicted.x - before.x : 0;
+        const dz = grounded ? predicted.z - before.z : 0;
+        const stepDistance = Math.hypot(dx, dz);
+        movement = {
+          id, life: predicted.life, at: now / 1000, dx, dz, stepDistance,
+          distance: (movement?.distance ?? 0) + stepDistance,
+        };
       }
     },
     sample,

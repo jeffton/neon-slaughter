@@ -240,7 +240,7 @@ function frame(now) {
       document.querySelector("#health").textContent = me.hp;
       showRecord(me.kills, me.deaths);
       document.querySelector("#weapon").textContent = weapon.toUpperCase();
-      updateViewGun(gun, weapon, now / 1000, kick);
+      updateViewGun(gun, weapon, now / 1000, kick, net.movement);
     }
     const ids = new Set();
     for (const p of state.players) {
