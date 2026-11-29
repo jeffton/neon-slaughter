@@ -232,6 +232,16 @@ button {
   }
 }
 @media (pointer: coarse) and (orientation: landscape) {
+  .intro h1 {
+    font-size: min(15vh, 84px);
+    margin: 10px 0;
+  }
+  .intro > p:not(#startup-error) {
+    display: none;
+  }
+  #start {
+    margin: 8px 0;
+  }
   footer {
     bottom: max(20px, env(safe-area-inset-bottom));
     left: max(135px, calc(env(safe-area-inset-left) + 115px));
