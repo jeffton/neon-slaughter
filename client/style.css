@@ -238,7 +238,7 @@ button {
   }
   footer .weapon {
     position: fixed;
-    top: 65px;
+    top: calc(max(20px, env(safe-area-inset-top)) + 59px);
     right: max(20px, env(safe-area-inset-right));
   }
 }
