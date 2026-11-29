@@ -1,3 +1,5 @@
+import { switchyardArena, prismArena } from './layouts.js';
+
 export const boxes = [];
 export const spawns = [];
 export const navNodes = [];
@@ -80,4 +82,13 @@ for (const side of [-1, 1]) {
       connect(ground(side * 7, end * 10), ground(side * 7, end * 13.45), ground(side * 7, end * 14.5));
     }
   }
+}
+
+export const arenas = [
+  { id: "dispatch", name: "Dispatch", boxes, spawns, navNodes, pads, palette: { floor: 0x364052, wall: 0x322e48, deck: 0x677b94, cargo: 0x6b526c, accent: 0xff3994, secondary: 0x24eaff } },
+  switchyardArena, prismArena,
+];
+
+export function arenaById(id) {
+  return arenas.find(arena => arena.id === id);
 }
