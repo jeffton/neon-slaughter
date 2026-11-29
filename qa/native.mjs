@@ -141,7 +141,8 @@ async function runDefaultMatch() {
   const oldId = b.id;
   drop(oldId);
   await until('desktop sees old client leave', () => !a.player(oldId));
-  await until('same mobile page reconnects with a fresh participant', () => b.id !== oldId && a.player(b.id) && b.player(a.id));
+  await until('same mobile page reconnects with one fresh participant on both sockets', () =>
+    b.id !== oldId && a.player(b.id) && b.player() && b.player(a.id) && !b.player(oldId));
   assert.equal(b.player().kills, 0);
   assert.equal(b.player().deaths, 0);
   results.net = { delayMsEachDirection: fault.delay, dropped: fault.dropped, initialAck: ack, restoredAck: sent,
