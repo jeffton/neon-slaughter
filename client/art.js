@@ -65,7 +65,7 @@ function floorSkin(scene) {
   const c = canvas.getContext('2d');
   let seed = 42;
   const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0), (seed >>> 0) / 4294967296);
-  c.fillStyle = '#42404e';
+  c.fillStyle = '#3d3540';
   c.fillRect(0, 0, 512, 512);
   for (let i = 0; i < 6000; i++) {
     c.fillStyle = rand() < 0.5 ? 'rgba(227,212,183,0.10)' : 'rgba(0,0,0,0.14)';
@@ -138,12 +138,12 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     creamMetal = 0xa9a09d;
   const palette = {
     floor: beam,
-    wall: 0x3e354a,
-    deck: 0x514657,
+    wall: 0x342a36,
+    deck: 0x55434a,
     bridge: 0x79524d,
     stair: 0x625660,
-    cargo: 0xa34650,
-    case: 0x43727b,
+    cargo: 0x9b4342,
+    case: 0x496a6c,
     pier: steel,
     office: 0x55636c,
     corridor: 0x685066,

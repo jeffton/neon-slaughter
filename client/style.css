@@ -293,3 +293,37 @@ button {
 #mute:focus-visible {
   outline: 2px solid #ffb750;
 }
+
+/* Bruiseworks */
+#overlay {
+  place-items: center start;
+  background: linear-gradient(90deg, rgba(18, 13, 19, .96) 0%, rgba(18, 13, 19, .88) 32%, rgba(18, 13, 19, .22) 72%, rgba(18, 13, 19, .08) 100%);
+  padding: max(32px, env(safe-area-inset-top)) max(7vw, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(7vw, env(safe-area-inset-left));
+}
+.intro { width: min(640px, 100%); }
+.intro h1 {
+  color: #f7e7cc;
+  font-size: clamp(58px, 10vw, 130px);
+  line-height: .82;
+  letter-spacing: -.07em;
+  margin: 0 0 28px;
+  text-shadow: 5px 5px 0 #241621, 9px 9px 0 #a43e40;
+}
+.intro h1 em { color: #e26d58; }
+#start {
+  display: block;
+  width: min(300px, 100%);
+  margin: 14px 0 22px;
+  border: 3px solid #f7e7cc;
+  background: #e26d58;
+  color: #20141b;
+  font-size: 16px;
+  box-shadow: 5px 5px 0 #241621;
+}
+#start:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+.intro small { color: #f7e7cc; line-height: 1.7; letter-spacing: .08em; }
+#mute { color: #f7e7cc; }
+@media (pointer: coarse) and (orientation: landscape) {
+  .intro h1 { font-size: min(17vh, 90px); margin: 0 0 12px; }
+  #start { padding: 10px 18px; margin: 6px 0 10px; }
+}
