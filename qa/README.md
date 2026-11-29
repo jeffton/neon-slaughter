@@ -17,6 +17,8 @@ Use `QA_PRESENTATION_ONLY=1` for start, gameplay and desktop resume captures, in
 
 Use `QA_AWAY_ONLY=1` to exercise the inactivity timeout through two native browser sessions. Only the private server's idle clock is advanced; the real tick and socket traffic continue normally. Use `QA_CORPSE_ONLY=1 QA_VIDEO=1` for human and loader collapse footage from real renderer views, alongside the authoritative old-life and spawn timeline.
 
+Arena-specific seeded fixtures explicitly use the original Dispatch map (`Game({ random: () => 0 })`) when a test depends on its geometry; generic behavior tests use the active map. `node scripts/profile-simulation.js [human-count ...]` profiles Dispatch, Switchyard and Prism separately (default: 6 and 8 humans firing) and prints the map on each result row.
+
 Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
 
 ## Audio playback and recovery

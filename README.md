@@ -1,6 +1,6 @@
 # NEON SLAUGHTER
 
-[Play NEON SLAUGHTER](https://neonslaughter.roybot.se/), a drop-in first-person deathmatch on a factory floor. Kills and deaths are counted separately for the current connection. Two bots join a lone player; they leave when a second human arrives.
+[Play NEON SLAUGHTER](https://neonslaughter.roybot.se/), a drop-in first-person deathmatch across three compact, cover-rich arenas: Dispatch, Switchyard and Prism. A match starts on a random arena; after five minutes, the next death rotates everyone to the next arena with full health. Kills and deaths are counted separately for the current connection. Two bots join a lone player; they leave when a second human arrives.
 
 ## Run locally
 
@@ -12,7 +12,7 @@ HOST=127.0.0.1 PORT=3218 npm start
 
 Open `http://localhost:3218`. For client development, leave the server running and run `npm run dev` in another terminal. `npm test` runs the Node suite. Public play uses HTTPS and same-origin WebSockets.
 
-The shared VPS runs one arena with 64 player seats. Measured p99 simulation ticks were 12.03 ms at 64 players and 22.9 ms at 72, against a 16.67 ms tick budget. The client retries at staggered intervals when the arena is full.
+The shared VPS runs the arena simulation with 64 player seats. Measured p99 simulation ticks were 12.03 ms at 64 players and 22.9 ms at 72, against a 16.67 ms tick budget. The client retries at staggered intervals when the arena is full.
 
 ## Controls
 

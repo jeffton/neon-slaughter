@@ -1,14 +1,15 @@
 import { performance } from 'node:perf_hooks';
 import { randomUUID } from 'node:crypto';
 import { Game } from '../server/game.js';
+import { arenas } from '../shared/arena.js';
 import { snapshotWire } from '../server/transport.js';
 
 function percentile(values, fraction) {
   return values.toSorted((a, b) => a - b)[Math.floor(fraction * values.length)];
 }
 
-function profile(humans) {
-  const game = new Game();
+function profile(humans, arenaName, arena) {
+  const game = new Game({ random: () => arena.id === 'dispatch' ? 0 : arena.id === 'switchyard' ? 0.5 : 0.99 });
   const ids = Array.from({ length: humans }, () => randomUUID());
   for (const id of ids) game.join(id);
   const costs = [];
@@ -28,8 +29,9 @@ function profile(humans) {
     if (tick >= 600) costs.push(performance.now() - start);
   }
   const sum = sizes.reduce((a, b) => a + b, 0);
-  return { humans, actors: state.players.length, tickP50ms: +percentile(costs,.50).toFixed(3), tickP99ms: +percentile(costs,.99).toFixed(3), snapshotKBpsPerClient: +(sum / sizes.length * 30 / 1000).toFixed(1) };
+  return { arena: arenaName, humans, actors: state.players.length, tickP50ms: +percentile(costs,.50).toFixed(3), tickP99ms: +percentile(costs,.99).toFixed(3), snapshotKBpsPerClient: +(sum / sizes.length * 30 / 1000).toFixed(1) };
 }
 
 const rosterSizes = process.argv.slice(2).map(Number);
-console.table((rosterSizes.length ? rosterSizes : [1, 2, 8, 16]).map(profile));
+console.table(arenas.flatMap((arena, index) => (rosterSizes.length ? rosterSizes : [6, 8]).map(humans =>
+  profile(humans, arena.name, arena))));
