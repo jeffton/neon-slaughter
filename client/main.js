@@ -51,7 +51,6 @@ document.querySelector('#start').onclick = () => {
     if (status !== 'connected') { input.clear(); effects.reset(); }
     if (status === 'disconnected') flash('CONNECTION LOST', 3000);
   }});
-  net.start();
   overlay.classList.add('hidden');
   audio.start();
   input.start();
