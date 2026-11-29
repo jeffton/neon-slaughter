@@ -120,8 +120,12 @@ export async function shoot(a, b, priorId) {
   const previous = b.player();
   await a.page.mouse.down();
   await a.page.mouse.up();
-  const shot = await until('real fire command produces a shot against another browser', () => a.snapshots
-    .flatMap(s => s.shots).find(s => s.id > priorId && s.player === a.id && s.hit === b.id));
+  const shot = await until('real fire command produces a shot against another browser', () => {
+    for (const snapshot of a.snapshots) {
+      const impacts = snapshot.shots.filter(s => s.id > priorId && s.player === a.id && s.hit === b.id);
+      if (impacts.length) return impacts.find(s => s.kill) ?? impacts[0];
+    }
+  });
   await until('second player receives authoritative damage or respawn', () => {
     const next = b.player();
     return next.hp < previous.hp || next.life !== previous.life;
@@ -194,11 +198,15 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
     }
     check(!shooterWound, 'attacker does not get self-wound ink for target damage');
   }
-  for (let count = 1; count < 7 && b.player().life === before.life; count++) {
+  for (let count = 1; count < 7 && !shot.kill && b.player().life === before.life && b.player().hp > 0; count++) {
     await sleep(WEAPONS[weapon].cooldown * 1000);
     shot = await shoot(a, b, Math.max(...a.last.shots.map(s => s.id), shot.id));
   }
-  await until('victim respawn gameplay', () => b.player().life !== before.life && b.player().hp === 100);
+  await until('duel ends with an authoritative lethal hit', () => a.snapshots.some(snapshot =>
+    snapshot.shots.some(event => event.kill && event.player === a.id && event.hit === b.id)));
+  const respawn = await until('victim respawns with full health', () => b.snapshots.find(snapshot =>
+    snapshot.tick > initialSnapshot.tick && snapshot.players.some(p => p.id === b.id && p.life !== before.life && p.hp === 100)));
+  assert.equal(respawn.players.find(p => p.id === b.id).deaths, 1);
   await Promise.all([score(a.page, 1, 0), score(b.page, 0, 1)]);
   await Promise.all([capture(a, `${key}-third-frag`), capture(b, `${key}-first-respawn`)]);
   const spread = [...new Map(a.snapshots.flatMap(s => s.shots).filter(s => s.player === a.id).map(s => [s.id, s])).values()];

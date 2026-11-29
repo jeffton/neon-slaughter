@@ -15,6 +15,8 @@ import { mobile, touchCombat } from './touch.mjs';
 import { runVisuals } from './visual.mjs';
 import { gameplayPresentation, menuPresentation, presentation, presentationName, runPresentation, score } from './presentation.mjs';
 import { runMotion } from './motion.mjs';
+import { runAway } from './away.mjs';
+import { runCorpse } from './corpse.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results', 'native'));
@@ -26,6 +28,7 @@ const results = {
   mode: {
     presentation: presentationName, presentationOnly: Boolean(process.env.QA_PRESENTATION_ONLY),
     motionOnly: Boolean(process.env.QA_MOTION_ONLY), bobOnly: Boolean(process.env.QA_BOB_ONLY),
+    awayOnly: Boolean(process.env.QA_AWAY_ONLY), corpseOnly: Boolean(process.env.QA_CORPSE_ONLY),
     video: Boolean(process.env.QA_VIDEO),
     visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
     weapon: process.env.QA_WEAPON, weaponPoses: Boolean(process.env.QA_WEAPON_POSES), touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
@@ -38,8 +41,8 @@ const phone = { width: 390, height: 640 };
 let stage = 'build and launch';
 let browser;
 
-async function createOrigin(game = new Game()) {
-  const app = createArcServer({ game, dist });
+async function createOrigin(game = new Game(), options) {
+  const app = createArcServer({ game, dist, ...options });
   servers.push(app);
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
@@ -359,6 +362,12 @@ try {
   } else if (process.env.QA_MOTION_ONLY) {
     stage = 'native grounded gun motion and local death timing';
     results.motion = await runMotion({ createOrigin, cuttableOrigin, client, capture });
+  } else if (process.env.QA_AWAY_ONLY) {
+    stage = 'real two-peer inactivity timeout, no autorejoin and fresh mobile entry';
+    results.away = await runAway({ createOrigin, client, capture });
+  } else if (process.env.QA_CORPSE_ONLY) {
+    stage = 'private attacker and spectator view real human/bot collapse and departure';
+    results.corpse = await runCorpse({ createOrigin, client, capture });
   } else if (process.env.QA_VISUALS) {
     stage = 'native game art, hit perspectives, weapons and audio';
     results.visuals = await runVisuals({ createOrigin, client, capture });

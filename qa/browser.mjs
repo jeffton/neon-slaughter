@@ -52,6 +52,7 @@ function traceSocket(client, route) {
   const pending = new Set();
   function forward(raw, sender, side) {
     const message = JSON.parse(raw.toString());
+    if (side === 'in' && Array.isArray(message.players) && client.skipSnapshot?.(message)) return;
     const impaired = client.fault && (side === 'out' ? message.t === 'input' : Array.isArray(message.players));
     if (impaired && ++client.fault[side] % 5 === 0) {
       client.fault.dropped[side]++;

@@ -15,6 +15,8 @@ QA_ART_ONLY=1 QA_VIDEO=1 QA_OUTPUT=test-results/arena npm --prefix qa run native
 
 Use `QA_PRESENTATION_ONLY=1` for start, gameplay and desktop resume captures, including separate 320×568 portrait and 568×320 landscape emulations. Use `QA_MOTION_ONLY=1 QA_VIDEO=1` for the in-game weapon motion and local death-blink fixture (`QA_BOB_ONLY=1` skips the blink fixture). The default presentation is NEON SLAUGHTER; a previous comparison build can opt into `QA_PRESENTATION=bruiseworks` or `QA_PRESENTATION=arc-spool`.
 
+Use `QA_AWAY_ONLY=1` to exercise the inactivity timeout through two native browser sessions. Only the private server's idle clock is advanced; the real tick and socket traffic continue normally. Use `QA_CORPSE_ONLY=1 QA_VIDEO=1` for human and loader collapse footage from real renderer views, alongside the authoritative old-life and spawn timeline.
+
 Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
 
 ## Audio playback and recovery
