@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { arenaById } from '../shared/arena.js';
 import { move, DT } from '../shared/motion.js';
 import { distance, frames, until } from './browser.mjs';
 
@@ -8,7 +9,7 @@ export function movement(player) {
   const yaw = player.yaw;
   return choices.map(([key, x, z]) => {
     let pose = player;
-    for (let i = 0; i < 24; i++) pose = move(pose, { yaw, pitch: 0, x, z, jump: false }, DT);
+    for (let i = 0; i < 24; i++) pose = move(pose, { yaw, pitch: 0, x, z, jump: false }, DT, arenaById('dispatch').boxes);
     return { key, x, z, room: distance(player, pose) };
   }).sort((a, b) => b.room - a.room)[0];
 }
