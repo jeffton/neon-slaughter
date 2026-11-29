@@ -54,17 +54,19 @@ export function createInput(canvas) {
       if (down) jumpPulse = true;
     },
   });
-  function clear() {
-    clearTouch();
+  function clearInputs(keepWalking) {
+    clearTouch(keepWalking);
     keys.clear();
     jump = fire = jumpPulse = firePulse = false;
   }
+  const clear = () => clearInputs(false);
   addEventListener("blur", clear);
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) clear();
   });
   return {
     clear,
+    clearForRespawn: () => clearInputs(true),
     rearmGamepad: gamepad.suspend,
     setInvertY(inverted) {
       pitchDirection = inverted ? 1 : -1;

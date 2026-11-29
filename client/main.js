@@ -127,14 +127,14 @@ function enter(pointer = true) {
         if (me) {
           const { died, spawned } = deathBlink.observe(me, playing);
           if (died) {
-            input.clear();
+            input.clearForRespawn();
             audio.clearPendingShot();
             kick = 0;
             lastFire = -Infinity;
             if (playing) audio.death();
           }
           if (spawned) {
-            input.clear();
+            input.clearForRespawn();
             weapon = me.weapon;
             spawnView = { yaw: me.yaw, pitch: me.pitch, cue: playing };
           }
@@ -246,7 +246,7 @@ function frame(now) {
     enter(false);
   const viewReady = deathBlink.present();
   if (viewReady && spawnView) {
-    input.clear();
+    input.clearForRespawn();
     input.setAngles(spawnView.yaw, spawnView.pitch);
     if (spawnView.cue) audio.respawn();
     spawnView = undefined;
