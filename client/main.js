@@ -232,7 +232,7 @@ function frame(now) {
         scene.add(avatar);
         avatars.set(p.id, avatar);
       }
-      updateAvatar(avatars.get(p.id), p, now / 1000);
+      updateAvatar(avatars.get(p.id), p, now / 1000, camera.position);
     }
     for (const [id, obj] of avatars)
       if (!ids.has(id)) {
