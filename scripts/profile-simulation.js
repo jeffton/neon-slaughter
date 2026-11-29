@@ -31,4 +31,5 @@ function profile(humans) {
   return { humans, actors: state.players.length, tickP50ms: +percentile(costs,.50).toFixed(3), tickP99ms: +percentile(costs,.99).toFixed(3), snapshotKBpsPerClient: +(sum / sizes.length * 30 / 1000).toFixed(1) };
 }
 
-console.table([1, 2, 8, 16].map(profile));
+const rosterSizes = process.argv.slice(2).map(Number);
+console.table((rosterSizes.length ? rosterSizes : [1, 2, 8, 16]).map(profile));
