@@ -143,7 +143,7 @@ async function receipt(browser, view, viewport, edge, angle, dist) {
       await c.context.close();
       await video.saveAs(join(dir, `${name}-${i ? 'victim' : 'attacker'}.webm`));
     }));
-    app.server.close();
+    await app.close();
   }
 }
 
