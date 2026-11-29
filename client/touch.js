@@ -67,12 +67,12 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
   }
   stick.addEventListener('pointerdown', e => {
     if (walking !== undefined) return;
-    walking = e.pointerId;
-    stick.setPointerCapture(walking);
+    walking = { id: e.pointerId, touch: e.pointerType === 'touch' };
+    stick.setPointerCapture(walking.id);
     walk(e);
   });
   stick.addEventListener('pointermove', e => {
-    if (e.pointerId === walking) walk(e);
+    if (e.pointerId === walking?.id) walk(e);
   });
   jumpButton.addEventListener('pointerdown', e => {
     if (jumping !== undefined) return;
@@ -82,7 +82,7 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
   });
   for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
     stick.addEventListener(type, e => {
-      if (e.pointerId === walking) stopWalking();
+      if (e.pointerId === walking?.id) stopWalking();
     });
     jumpButton.addEventListener(type, e => {
       if (e.pointerId !== jumping) return;
@@ -90,10 +90,10 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
       jump(false);
     });
   }
-  return function clearTouch() {
+  return function clearTouch(keepWalking) {
     fingers.clear();
     looking = jumping = undefined;
-    stopWalking();
+    if (!keepWalking || !walking?.touch || !stick.hasPointerCapture(walking.id)) stopWalking();
     jump(false);
   };
 }

@@ -21,6 +21,12 @@ Arena-specific seeded fixtures explicitly use the original Dispatch map (`Game({
 
 Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
 
+## First-person hands
+
+`QA_DIST=dist QA_VIDEO=1 node qa/hands.mjs` captures the four foreground weapons in 393×695 portrait and 695×393 landscape (DPR 3), in open space and next to a wall. It uses real touch fire and verifies the authoritative shot and rendered recoil; `after-tap` stills may be after recoil has settled, so use the WebMs for peak motion. Open-lane samples also drive actual touch walking in Chromium or keyboard walking in WebKit. `QA_HANDS_CASE` selects one of `portrait-open`, `portrait-wall`, `landscape-open`, `landscape-wall`; `QA_HANDS_WEAPON` selects one weapon. Set `QA_HANDS_ENGINE=webkit` for WebKit, with `QA_WEBKIT_ROOT` and `QA_WEBKIT_COMPAT` for an existing compatible WPE installation, when needed.
+
+The isolated `QA_HANDS_CONTROL=tan-tag|ordinary-depth` comparison requires `QA_HANDS_CASE=portrait-open`. These diagnostic renders tag a vertex color or remove foreground projection compression in the browser; they are not stock game captures. The receipt hashes all supplied build files.
+
 ## Audio playback and recovery
 
 Build the target revision first (`npm run build`). Run `node qa/audio.mjs` from the repo root (`QA_DIST` selects another build directory). Include native WebKitGTK by starting `WebKitWebDriver` and setting `AUDIO_WEBKIT_WEBDRIVER` to its loopback URL in the same X11 session, or under Xvfb:
@@ -39,6 +45,8 @@ Set `AUDIO_CHROMIUM=0` to run only WebKit. WebKitGTK defaults to trusted WebDriv
 A silent AudioWorklet tap samples realtime PCM from the final compressor; the original output is still connected to the real AudioContext destination. The harness verifies that the local shot is distinguishable from the ambient bed and the match server accepted it. It drives the actual production visibility handler with a simulated visibility event, and interrupts the real AudioContext with a simulated gesture-required resume policy and a 300 ms wake delay. The first accepted fire gesture must render exactly one shot, including after the delay. The test also checks that M only acts during gameplay and muting does not survive a page reload. It does not exercise iPad hardware, the iOS silent switch, audio routing, or speakers.
 
 ## Input and transport
+
+Run `node qa/touch-respawn.mjs` after building to verify held, redirected and released touch movement across authoritative deaths in Chromium. Chromium defers delivery of the new-life snapshot so native drag/release can be tested during the client's dead phase even on slow renderers. `node qa/wpe-touch-respawn.mjs` uses WPEWebDriver (`WPEWebDriver -p 19488`) and one trusted W3C touch pointer over the ordinary live death window, with a CSS-only override to show the production stick when headless WPE reports a fine pointer. Both use a second actual match socket for the lethal hits. Set `QA_DIST` to use an existing build and `QA_OUTPUT` for screenshots and receipts.
 
 After building, run `node qa/invert-y.mjs` to verify the title-screen preference, keyboard and touch toggling, reload persistence, and authoritative look deltas using Chromium mouse, native touch, and a simulated standard controller. Set `CHROME_BIN` for a system browser and `QA_OUTPUT` for screenshots and the JSON receipt.
 

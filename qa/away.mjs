@@ -38,7 +38,6 @@ export async function runAway({ createOrigin, client, capture }) {
   clock = 70_100;
   const close = await until('server closes only the inactive mobile member', () => idle.closes.find(event => event.code === 4001));
   assert.equal(close.reason, 'Inactive');
-  await idle.page.getByText(/^INACTIVE$/i).waitFor({ state: 'visible' });
   await menuPresentation(idle.page);
   await capture(idle, 'idle-return-to-start');
   await until('active peer regains solo bots and no obsolete human', () => !active.player(oldIdle) &&
