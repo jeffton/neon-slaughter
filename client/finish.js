@@ -78,9 +78,11 @@ function coat(material, field, box) {
       wash *= 1.0 - halftone(printing) * (1.0 - lightGrade) * 0.25;
       if (contourBox && !ground) {
         vec2 edge = min(inkUV, 1.0 - inkUV);
-        vec2 pixels = edge / max(fwidth(inkUV), vec2(0.00001));
-        float outline = min(pixels.x, pixels.y);
-        wash = mix(darkInk, wash, smoothstep(0.32, 1.37, outline));
+        vec2 facePixels = 1.0 / max(fwidth(inkUV), vec2(0.00001));
+        vec2 pixels = edge * facePixels;
+        float outline = 1.0 - smoothstep(0.32, 1.37, min(pixels.x, pixels.y));
+        float strength = smoothstep(2.0, 5.0, min(facePixels.x, facePixels.y));
+        wash = mix(wash, darkInk, outline * strength);
       }
       if (!contourBox && !ground) {
         float grazing = max(dot(n, eye), 0.0);

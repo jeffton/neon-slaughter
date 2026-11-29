@@ -131,7 +131,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
   scene.fog = new T.FogExp2(0x292139, 0.015);
   scene.add(new T.HemisphereLight(0xffe3df, 0x8573aa, 1.55));
   const key = new T.DirectionalLight(0xffca9a, 1.65);
-  key.position.set(-12, 20, -8);
+  key.position.set(-10, 20, 11.6);
   scene.add(key);
   const rim = new T.DirectionalLight(0xa9ddff, 0.95);
   rim.position.set(14, 10, 6);
