@@ -1,4 +1,3 @@
-import { boxes } from '../shared/arena.js';
 import { PLAYER_RADIUS } from '../shared/motion.js';
 import { collapseAvatar, createAvatar, disposeAvatar, updateAvatar } from './rigs.js';
 
@@ -12,7 +11,7 @@ export function fallenPose(previous, current) {
   if (current.respawnAt) return current;
 }
 
-export function floorAt({ x, y, z }) {
+export function floorAt({ x, y, z }, boxes) {
   let floor = 0;
   const lip = PLAYER_RADIUS - 1e-6;
   for (const box of boxes) {
@@ -40,7 +39,7 @@ function privateMaterials(avatar) {
   return [...materials.values()];
 }
 
-function startBody(scene, takeAvatar, { pose, at }, viewpoint, reduced) {
+function startBody(scene, takeAvatar, { pose, at }, viewpoint, reduced, boxes) {
   let avatar = takeAvatar(pose.id, pose.life);
   if (!avatar) {
     avatar = createAvatar(pose.bot);
@@ -53,7 +52,7 @@ function startBody(scene, takeAvatar, { pose, at }, viewpoint, reduced) {
   const delta = pose.yaw - startYaw;
   const turn = Math.atan2(Math.sin(delta), Math.cos(delta));
   const fall = collapseAvatar(avatar, pose);
-  const floor = pose.grounded ? pose.y : floorAt(pose);
+  const floor = pose.grounded ? pose.y : floorAt(pose, boxes);
   const land = Math.max(COLLAPSE, Math.sqrt(2 * (pose.y - floor) / GRAVITY));
   return {
     pose, at, avatar, fall, floor, start, startYaw, turn,
@@ -108,11 +107,11 @@ export function createCorpsePresentation(scene, takeAvatar) {
       }
       roster = next;
     },
-    present(now, viewpoint) {
+    present(now, viewpoint, boxes) {
       for (const event of pending.values()) {
         const current = roster.get(event.pose.id);
         if (current && event.pose.y >= 0 && current.deaths >= event.pose.deaths && now - event.at < COLLAPSE) {
-          bodies.add(startBody(scene, takeAvatar, event, viewpoint, reduced.matches));
+          bodies.add(startBody(scene, takeAvatar, event, viewpoint, reduced.matches, boxes));
         }
       }
       pending.clear();

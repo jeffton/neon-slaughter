@@ -98,11 +98,15 @@ export function createAudio() {
     }
   }
 
-  function pause() {
+  function resetEffects() {
     pendingShot = undefined;
-    if (!ctx) return;
     for (const voice of voices) voice.stop();
     voices.clear();
+  }
+
+  function pause() {
+    resetEffects();
+    if (!ctx) return;
     ctx.suspend().catch(reportError);
     setSession("auto");
   }
@@ -131,6 +135,7 @@ export function createAudio() {
       return muted;
     },
     clearPendingShot() { pendingShot = undefined; },
+    resetEffects,
     shot(weapon, spatial) {
       if (!spatial && ctx && ctx.state !== "running" && wanted && !muted && !document.hidden && clips.has(weapon)) {
         pendingShot = { weapon, at: performance.now() };

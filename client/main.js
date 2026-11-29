@@ -1,13 +1,15 @@
 import * as THREE from "three";
 import {
-  buildArena,
   createAvatar,
+  disposeAvatar,
+  getAvatarMuzzle,
+  prepareAvatars,
   updateAvatar,
   createViewGun,
   updateViewGun,
-} from "./art.js";
+} from "./rigs.js";
+import { createArenaViews } from "./arena-scene.js";
 import { createNetwork } from "./network.js";
-import { disposeAvatar, getAvatarMuzzle, prepareAvatars } from "./rigs.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
@@ -16,7 +18,7 @@ import { createWounds } from "./wounds.js";
 import { createDeathBlink } from "./death-blink.js";
 import { createCorpsePresentation } from "./corpse.js";
 import "./wounds.css";
-import { finishArena } from "./finish.js";
+import { arenaById } from "../shared/arena.js";
 import { EYE_HEIGHT } from "../shared/motion.js";
 import { WEAPONS } from "../shared/weapons.js";
 
@@ -34,14 +36,18 @@ const camera = new THREE.PerspectiveCamera(
 );
 camera.rotation.order = "YXZ";
 scene.add(camera);
-buildArena(scene);
 const audio = createAudio();
-await Promise.all([finishArena(scene), audio.ready, prepareAvatars()]);
+const [arenaViews] = await Promise.all([
+  createArenaViews(scene), audio.ready, prepareAvatars(),
+]);
+let arena = arenaById("dispatch");
+arenaViews.show(arena.id);
 const gun = createViewGun(camera);
 let redrawMenu = true;
 function setMenuView() {
-  camera.position.set(-13, 4.6, 5.8);
-  camera.rotation.set(0.06, -0.99, 0, "YXZ");
+  const { x, y, z, pitch, yaw } = arenaViews.menuView(arena.id);
+  camera.position.set(x, y, z);
+  camera.rotation.set(pitch, yaw, 0, "YXZ");
   gun.visible = false;
   redrawMenu = true;
 }
@@ -54,6 +60,7 @@ const effects = createEffects(scene, camera, (id) => {
   const avatar = avatars.get(id);
   return avatar && getAvatarMuzzle(avatar);
 });
+effects.setArena(arena);
 const combatEvents = createCombatEvents();
 const remoteShots = new Map();
 const corpses = createCorpsePresentation(scene, (id, life) => {
@@ -67,7 +74,7 @@ let net,
   kick = 0,
   last = performance.now(),
   acc = 0,
-  lastFire = 0,
+  lastFire = -Infinity,
   spawnView,
   previousPlayers = [],
   authoritativeLife;
@@ -90,40 +97,62 @@ function flash(text, duration = 900) {
   notice.textContent = text;
   noticeUntil = performance.now() + duration;
 }
-function disconnect() {
-  net?.close();
-  net = null;
-  setMenuView();
+function clearPresentation() {
   effects.reset();
   wounds.clear();
   deathBlink.reset();
   corpses.reset();
   previousPlayers = [];
-  audio.clearPendingShot();
-  audio.suspend();
-  input.clear();
-  document.exitPointerLock?.();
-  overlay.classList.remove("hidden", "playing");
-  document.querySelector("#start").textContent = "PLAY";
+  audio.resetEffects();
+  kick = 0;
+  lastFire = -Infinity;
+  crosshair.classList.remove("hit", "kill");
   for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
   authoritativeLife = undefined;
   spawnView = undefined;
   combatEvents.reset();
   remoteShots.clear();
+}
+function clearRecord() {
   document.querySelector("#health").textContent = "—";
   showRecord("—", "—");
+}
+function disconnect() {
+  net?.close();
+  net = null;
+  setMenuView();
+  clearPresentation();
+  clearRecord();
+  audio.suspend();
+  input.clear();
+  document.exitPointerLock?.();
+  overlay.classList.remove("hidden", "playing");
+  document.querySelector("#start").textContent = "PLAY";
 }
 function enter(pointer = true) {
   audio.start();
   if (!net)
     net = createNetwork({
-      onState(state) {
+      onState(state, { first, switched }) {
+        const me = state.players.find((p) => p.id === net.id);
+        if (first || switched) {
+          if (switched) {
+            clearPresentation();
+            input.clearForRespawn();
+            acc = 0;
+          }
+          if (state.arenaId !== arena.id) {
+            arena = arenaById(state.arenaId);
+            arenaViews.show(arena.id);
+            effects.setArena(arena);
+          }
+          weapon = me.weapon;
+        }
         const playing =
           !document.hidden && overlay.classList.contains("hidden");
-        combatEvents.observe(state, playing);
-        corpses.observe(state.players, net?.id, playing, performance.now() / 1000);
-        const me = state.players.find((p) => p.id === net?.id);
+        combatEvents.observe(state, playing && !first);
+        corpses.observe(state.players, net.id, playing, performance.now() / 1000);
         if (me) {
           const { died, spawned } = deathBlink.observe(me, playing);
           if (died) {
@@ -158,20 +187,8 @@ function enter(pointer = true) {
         if (status === "connecting") sessionStatus.hidden = true;
         if (status !== "connected") {
           input.clear();
-          audio.clearPendingShot();
-          effects.reset();
-          wounds.clear();
-          deathBlink.reset();
-          corpses.reset();
-          previousPlayers = [];
-          combatEvents.reset();
-          remoteShots.clear();
-          for (const obj of avatars.values()) disposeAvatar(obj);
-          avatars.clear();
-          authoritativeLife = undefined;
-          spawnView = undefined;
-          document.querySelector("#health").textContent = "—";
-          showRecord("—", "—");
+          clearPresentation();
+          clearRecord();
         }
         if (status === "disconnected") flash("CONNECTION LOST", 3000);
         if (status === "full") {
@@ -296,7 +313,7 @@ function frame(now) {
       showRecord(me.kills, me.deaths);
       document.querySelector("#weapon").textContent = weapon.toUpperCase();
     }
-    corpses.present(now / 1000, camera.position);
+    corpses.present(now / 1000, camera.position, arena.boxes);
     const ids = new Set();
     for (const p of state.players) {
       if (p.id === net.id || p.respawnAt) continue;

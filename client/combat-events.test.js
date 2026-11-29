@@ -18,6 +18,7 @@ async function until(check) {
 
 test("a received nonlethal shot survives until the next render after its server expiry", async (t) => {
   const arena = {
+    id: "dispatch",
     boxes: [{ x: 0, y: -0.5, z: 0, w: 30, h: 1, d: 30 }],
     spawns: [{ x: 0, y: 0, z: 0, yaw: Math.PI }, { x: 0, y: 0, z: 5, yaw: 0 }],
     pads: [],

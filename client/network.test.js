@@ -1,0 +1,74 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createNetwork } from './network.js';
+
+class Socket extends EventTarget {
+  static OPEN = 1;
+  readyState = Socket.OPEN;
+  bufferedAmount = 0;
+  sent = [];
+
+  constructor() {
+    super();
+    Socket.current = this;
+  }
+
+  send(data) { this.sent.push(JSON.parse(data)); }
+  close() { this.readyState = 3; }
+  receive(message) {
+    this.dispatchEvent(new MessageEvent('message', { data: JSON.stringify(message) }));
+  }
+}
+
+const neutral = { x: 0, z: 0, yaw: 0, pitch: 0, jump: false, fire: false };
+
+function pose(id, x, y, z) {
+  return { id, x, y, z, yaw: 0, pitch: 0, life: 1, respawnAt: 0, ack: 0, vy: 0, grounded: true };
+}
+
+function state(arenaId, arenaEpoch, tick, players, projectiles) {
+  return { t: 'state', arenaId, arenaEpoch, tick, time: tick / 60, players, projectiles };
+}
+
+test('map epoch fences pending prediction, interpolation, pulses and out-of-order snapshots', (t) => {
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = Socket;
+  t.after(() => { globalThis.WebSocket = original; });
+  const accepted = [];
+  const net = createNetwork({ url: 'ws://localhost/socket', onState: (s, edge) => accepted.push([s.arenaId, edge]) });
+  t.after(() => net.close());
+  const ws = Socket.current;
+  ws.receive({ t: 'hello', id: 'self' });
+  const oldLocal = pose('self', 0, 0, 0);
+  const oldRemote = pose('peer', 7, 0, 10);
+  ws.receive(state('dispatch', 1, 60, [oldLocal, oldRemote], [{ id: 1, x: 0, y: 0, z: 0 }]));
+  net.step({ ...neutral, x: 1 });
+  ws.bufferedAmount = 1;
+  net.step({ ...neutral, x: 1, jump: true, firePressed: true });
+  assert.notEqual(net.sample().players[0].x, oldLocal.x);
+  assert.equal(ws.sent[0].arenaEpoch, 1);
+
+  const newLocal = pose('self', 8, 2, 0);
+  const newRemote = pose('peer', -8, 2, 0);
+  const reusedProjectile = { id: 1, x: -8, y: 4, z: 0 };
+  ws.receive(state('switchyard', 2, 61, [newLocal, newRemote], [reusedProjectile]));
+  assert.deepEqual(net.sample().players, [newLocal, newRemote]);
+  assert.deepEqual(net.sample().projectiles, [reusedProjectile]);
+  assert.equal(net.movement, undefined);
+  ws.receive(state('dispatch', 1, 62, [oldLocal, oldRemote], []));
+  ws.receive(state('switchyard', 2, 61, [oldLocal, oldRemote], []));
+  assert.deepEqual(net.sample().players, [newLocal, newRemote]);
+  assert.deepEqual(accepted, [
+    ['dispatch', { first: true, switched: false }],
+    ['switchyard', { first: false, switched: true }],
+  ]);
+
+  ws.bufferedAmount = 0;
+  net.step({ ...neutral, x: 1 });
+  const fresh = ws.sent.at(-1);
+  assert.deepEqual([fresh.seq, fresh.arenaEpoch, fresh.x, fresh.jump, fresh.firePressed], [2, 2, 1, false, false]);
+  const local = net.sample().players[0];
+  assert.ok(local.x > newLocal.x, 'preserved physical walking predicts immediately');
+  assert.equal(local.y, 2, 'prediction stands on the Switchyard deck');
+  assert.equal(local.grounded, true);
+});

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { fallenPose, floorAt } from './corpse.js';
-import { move } from '../shared/motion.js';
+import { DT, move } from '../shared/motion.js';
+import { arenaById } from '../shared/arena.js';
 
 const alive = { id: 'bot:0', life: 8, deaths: 0, respawnAt: 0, x: 2, y: 0, z: -3 };
 const dead = { ...alive, deaths: 1, respawnAt: 170, x: 2.7 };
@@ -18,7 +19,8 @@ test('remote collapse uses the frozen death pose once, including when the dead s
 
 test('an airborne body catches the gallery on the same footprint as a live actor', () => {
   const pose = { x: 10.5, y: 3.10, z: 4, vy: -10, grounded: false };
-  const landed = move(pose, { x: 0, z: 0, yaw: 0, pitch: 0 });
+  const { boxes } = arenaById("dispatch");
+  const landed = move(pose, { x: 0, z: 0, yaw: 0, pitch: 0 }, DT, boxes);
   assert.equal(landed.grounded, true);
-  assert.equal(floorAt(pose), landed.y);
+  assert.equal(floorAt(pose, boxes), landed.y);
 });

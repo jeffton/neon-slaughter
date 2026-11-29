@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { PLAYER_HEIGHT } from "../../shared/motion.js";
 import { batch, flightShape, silhouette } from "./batch.js";
-import { surfaceBetween } from "./surfaces.js";
 
 const red = [0xa10b2d, 0xd31338, 0xff2846, 0x690d25];
 const vertical = new THREE.Vector3(0, 1, 0);
@@ -9,7 +8,7 @@ const right = new THREE.Vector3(1, 0, 0);
 const move = new THREE.Vector3();
 const rand = (min, max) => min + (max - min) * Math.random();
 
-export function createInk(scene) {
+export function createInk(scene, surfaceBetween) {
   const streaks = batch(
     scene,
     flightShape([

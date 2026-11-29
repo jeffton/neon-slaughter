@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { pads } from "../shared/arena.js";
-import { createPickup } from "./art.js";
+import { createPickup } from "./rigs.js";
+import { createSurfaceQuery } from "./effects/surfaces.js";
 import { createEnergy, hasSurfaceImpact } from "./effects/energy.js";
 import { createInk } from "./effects/ink.js";
 
@@ -9,16 +9,24 @@ import { createInk } from "./effects/ink.js";
 // `selfHit` leaves world stains but keeps local hit feedback in the injury HUD.
 export function createEffects(scene, camera, findMuzzle) {
   const pickups = new Map();
-  const ink = createInk(scene),
-    energy = createEnergy(scene, camera.position);
+  let surfaceQuery;
+  const surfaceBetween = (start, end) => surfaceQuery(start, end);
+  const ink = createInk(scene, surfaceBetween),
+    energy = createEnergy(scene, camera.position, surfaceBetween);
   const volley = new Map();
   const muzzles = new Map();
-  for (const pad of pads) {
-    const group = createPickup(pad.weapon);
-    group.position.set(pad.x, pad.y + 0.85, pad.z);
-    group.visible = false;
-    scene.add(group);
-    pickups.set(pad.id, { group, pad });
+  function setArena(arena) {
+    reset();
+    for (const { group } of pickups.values()) group.removeFromParent();
+    pickups.clear();
+    surfaceQuery = createSurfaceQuery(arena.boxes);
+    for (const pad of arena.pads) {
+      const group = createPickup(pad.weapon);
+      group.position.set(pad.x, pad.y + 0.85, pad.z);
+      group.visible = false;
+      scene.add(group);
+      pickups.set(pad.id, { group, pad });
+    }
   }
   function shot(event, { remote, target, selfHit = false } = {}) {
     const { weapon, player } = event;
@@ -97,5 +105,5 @@ export function createEffects(scene, camera, findMuzzle) {
     ink.reset();
     for (const { group } of pickups.values()) group.visible = false;
   }
-  return { shot, update, reset };
+  return { shot, update, reset, setArena };
 }

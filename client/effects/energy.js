@@ -1,7 +1,6 @@
 import * as THREE from "three";
 import { WEAPONS } from "../../shared/weapons.js";
 import { batch, flightShape, silhouette } from "./batch.js";
-import { surfaceBetween } from "./surfaces.js";
 
 const palette = {
   stitch: { color: 0xff9a37, core: 0xffe1a3, flash: 0.3 },
@@ -13,7 +12,7 @@ const up = new THREE.Vector3(0, 1, 0),
   across = new THREE.Vector3(1, 0, 0);
 const clearRadius = 0.9;
 
-export function createEnergy(scene, eye) {
+export function createEnergy(scene, eye, surfaceBetween) {
   const bolts = batch(
     scene,
     flightShape([

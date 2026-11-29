@@ -1,3 +1,4 @@
+import { arenaById } from '../shared/arena.js';
 import { DT, move } from '../shared/motion.js';
 import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
 
@@ -47,6 +48,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   let movement;
   let correction;
   let latest;
+  let arena;
   let frames = [];
   let pending = [];
   let jumpPulse = false;
@@ -62,6 +64,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     nextInputAt = -Infinity;
     pingSent = undefined;
     latest = undefined;
+    arena = undefined;
     predicted = undefined;
     movement = undefined;
     correction = undefined;
@@ -79,15 +82,23 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   }
 
   function receiveState(state, now) {
-    if (latest && state.tick <= latest.tick) return;
+    if (latest && (state.arenaEpoch < latest.arenaEpoch || state.tick <= latest.tick)) return;
     const local = state.players.find((player) => player.id === id);
     if (!local) return;
-    const sameLife = predicted?.life === local.life && !local.respawnAt && !predicted.respawnAt;
+    const first = !latest;
+    const switched = !first && state.arenaEpoch !== latest.arenaEpoch;
+    if (first || switched) {
+      arena = arenaById(state.arenaId);
+      frames = [];
+      drawTime = -Infinity;
+    }
+    lastStateAt = now;
+    const sameLife = !switched && predicted?.life === local.life && !local.respawnAt && !predicted.respawnAt;
     pending = sameLife ? pending.filter((group) => group.seq >= local.ack) : [];
     let next = local;
     for (const group of pending) {
       const covered = group.seq === local.ack ? state.tick - local.ackTick + 1 : 0;
-      for (let i = covered; i < group.steps.length; i++) next = move(next, group.steps[i], DT);
+      for (let i = covered; i < group.steps.length; i++) next = move(next, group.steps[i], DT, arena.boxes);
     }
     if (sameLife) {
       const previous = correction ? correctionAt(now) : { x: 0, y: 0, z: 0 };
@@ -106,7 +117,6 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       nextInputAt = -Infinity;
     }
     predicted = next;
-    const first = !latest;
     latest = state;
     frames.push({ state, offset: state.time - now / 1000 });
     while (frames.length > 2 && frames[1].state.time < state.time - FRAME_HISTORY) frames.shift();
@@ -115,7 +125,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       retry = 250;
       onStatus?.('connected');
     }
-    onState?.(state);
+    onState?.(state, { first, switched });
   }
 
   function cancelReconnect() {
@@ -202,10 +212,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       const now = performance.now();
       const message = JSON.parse(data);
       if (message.t === 'hello') id = message.id;
-      else if (message.t === 'state') {
-        lastStateAt = now;
-        receiveState(message, now);
-      }
+      else if (message.t === 'state') receiveState(message, now);
       else if (message.t === 'pong') {
         if (resumePingAfter !== undefined && message.n > resumePingAfter && message.n <= pingSeq) {
           resumePingAfter = undefined;
@@ -276,7 +283,8 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       if (now >= nextInputAt && pending.length < MAX_UNACKNOWLEDGED && !socket.bufferedAmount) {
         nextInputAt = Math.max(nextInputAt + INPUT_MS, now + INPUT_MS / 2);
         socket.send(JSON.stringify({
-          ...step, t: 'input', seq: ++seq, life: predicted.life, jump: jumpPulse, fire, firePressed: firePulse,
+          ...step, t: 'input', seq: ++seq, life: predicted.life, arenaEpoch: latest.arenaEpoch,
+          jump: jumpPulse, fire, firePressed: firePulse,
         }));
         jumpPulse = false;
         firePulse = false;
@@ -286,7 +294,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       if (group && group.steps.length < MAX_UNACKNOWLEDGED) {
         group.steps.push(step);
         const before = predicted;
-        predicted = move(before, step, DT);
+        predicted = move(before, step, DT, arena.boxes);
         const grounded = before.grounded && predicted.grounded;
         const dx = grounded ? predicted.x - before.x : 0;
         const dz = grounded ? predicted.z - before.z : 0;
