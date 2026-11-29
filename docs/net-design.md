@@ -6,7 +6,7 @@
 
 **Combat and cover.** Resolve the first unobstructed hit on the server. Local muzzle effects can start immediately; damage, hit confirmation, death and score cannot. Hitscan compares the current firing origin against target history: estimate the round trip plus the client’s 100 ms interpolation delay, cap it at 12 simulation ticks (200 ms), and require the target’s life to match. Keep static cover in the trace. This favors what the shooter saw, so a retreating player can still be hit just after entering cover. Projectiles travel in present server time. Do not promise both perfect hit registration and immunity immediately behind cover.
 
-**World ownership.** Only the server awards a pickup, recharges its floor pad, chooses a respawn and updates kills minus deaths. The carrier keeps the weapon until death or replacement. A reconnect starts a fresh session; remove the old actor on disconnect. Bots provide opponents, not a second combat system: use the same collision, cover and damage rules. Render them distinctly.
+**World ownership.** Only the server awards a pickup, recharges its floor pad, chooses a respawn and tracks each player's kills and deaths. The carrier keeps the weapon until death or replacement. A reconnect starts a fresh session; remove the old actor on disconnect. Bots provide opponents, not a second combat system: use the same collision, cover and damage rules. Render them distinctly.
 
 **Evidence.** Compare two clients' authoritative outcomes, not just the shooter's animation. Exercise a moving target crossing cover, simultaneous pickup, death with input pending, disconnect while firing, and a stalled connection returning in a burst. Report actual RTT and imposed delay separately; localhost is not an Internet latency test.
 

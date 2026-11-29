@@ -1,6 +1,6 @@
 # BRUISEWORKS
 
-[Play BRUISEWORKS](https://bruiseworks.roybot.se/), a drop-in first-person deathmatch on a factory floor. Your score is eliminations minus deaths for the current connection. Two bots join a lone player; they leave when a second human arrives.
+[Play BRUISEWORKS](https://bruiseworks.roybot.se/), a drop-in first-person deathmatch on a factory floor. Kills and deaths are counted separately for the current connection. Two bots join a lone player; they leave when a second human arrives.
 
 ## Run locally
 

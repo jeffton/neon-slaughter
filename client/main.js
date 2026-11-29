@@ -65,6 +65,13 @@ const fireRates = Object.fromEntries(
 const overlay = document.querySelector("#overlay");
 const notice = document.querySelector("#notice");
 const crosshair = document.querySelector("#crosshair");
+const killsLabel = document.querySelector("#kills");
+const deathsLabel = document.querySelector("#deaths");
+function showRecord(kills, deaths) {
+  if (killsLabel.textContent !== String(kills)) killsLabel.textContent = kills;
+  if (deathsLabel.textContent !== String(deaths))
+    deathsLabel.textContent = deaths;
+}
 let noticeUntil = 0;
 function flash(text, duration = 900) {
   notice.textContent = text;
@@ -87,7 +94,7 @@ function disconnect() {
   lastLife = lastDeaths = authoritativeLife = undefined;
   seen.clear();
   document.querySelector("#health").textContent = "—";
-  document.querySelector("#score").innerHTML = "— <span>NET FRAGS</span>";
+  showRecord("—", "—");
 }
 function enter(pointer = true) {
   if (!net)
@@ -111,8 +118,7 @@ function enter(pointer = true) {
           avatars.clear();
           lastLife = lastDeaths = authoritativeLife = undefined;
           document.querySelector("#health").textContent = "—";
-          document.querySelector("#score").innerHTML =
-            "— <span>NET FRAGS</span>";
+          showRecord("—", "—");
         }
         if (status === "disconnected") flash("CONNECTION LOST", 3000);
         if (status === "full") {
@@ -223,8 +229,7 @@ function frame(now) {
         audio.pickup();
       weapon = me.weapon;
       document.querySelector("#health").textContent = me.hp;
-      document.querySelector("#score").innerHTML =
-        `${me.kills - me.deaths} <span>NET FRAGS</span>`;
+      showRecord(me.kills, me.deaths);
       document.querySelector("#weapon").textContent = weapon.toUpperCase();
       updateViewGun(gun, weapon, now / 1000, kick);
     }

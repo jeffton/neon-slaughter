@@ -49,10 +49,18 @@ small {
   margin-top: 5px;
 }
 #score {
+  display: flex;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
   font-size: 25px;
   font-weight: 900;
 }
+#score div {
+  text-align: right;
+}
 #score span {
+  display: block;
+  text-transform: uppercase;
   font-size: 9px;
   letter-spacing: 0.15em;
   color: #f6b359;
@@ -97,6 +105,9 @@ footer .weapon {
 }
 #overlay.hidden {
   display: none;
+}
+body:has(#overlay:not(.hidden)) #hud {
+  visibility: hidden;
 }
 .intro {
   width: min(650px, 100%);
@@ -297,19 +308,33 @@ button {
 /* Bruiseworks */
 #overlay {
   place-items: center start;
-  background: linear-gradient(90deg, rgba(18, 13, 19, .96) 0%, rgba(18, 13, 19, .88) 32%, rgba(18, 13, 19, .22) 72%, rgba(18, 13, 19, .08) 100%);
-  padding: max(32px, env(safe-area-inset-top)) max(7vw, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom)) max(7vw, env(safe-area-inset-left));
+  background: linear-gradient(
+    90deg,
+    rgba(18, 13, 19, 0.96) 0%,
+    rgba(18, 13, 19, 0.88) 32%,
+    rgba(18, 13, 19, 0.22) 72%,
+    rgba(18, 13, 19, 0.08) 100%
+  );
+  padding: max(32px, env(safe-area-inset-top))
+    max(7vw, env(safe-area-inset-right)) max(32px, env(safe-area-inset-bottom))
+    max(7vw, env(safe-area-inset-left));
 }
-.intro { width: min(640px, 100%); }
+.intro {
+  width: min(640px, 100%);
+}
 .intro h1 {
   color: #f7e7cc;
   font-size: clamp(58px, 10vw, 130px);
-  line-height: .82;
-  letter-spacing: -.07em;
+  line-height: 0.82;
+  letter-spacing: -0.07em;
   margin: 0 0 28px;
-  text-shadow: 5px 5px 0 #241621, 9px 9px 0 #a43e40;
+  text-shadow:
+    5px 5px 0 #241621,
+    9px 9px 0 #a43e40;
 }
-.intro h1 em { color: #e26d58; }
+.intro h1 em {
+  color: #e26d58;
+}
 #start {
   display: block;
   width: min(300px, 100%);
@@ -320,10 +345,25 @@ button {
   font-size: 16px;
   box-shadow: 5px 5px 0 #241621;
 }
-#start:focus-visible { outline: 3px solid white; outline-offset: 4px; }
-.intro small { color: #f7e7cc; line-height: 1.7; letter-spacing: .08em; }
-#mute { color: #f7e7cc; }
+#start:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 4px;
+}
+.intro small {
+  color: #f7e7cc;
+  line-height: 1.7;
+  letter-spacing: 0.08em;
+}
+#mute {
+  color: #f7e7cc;
+}
 @media (pointer: coarse) and (orientation: landscape) {
-  .intro h1 { font-size: min(17vh, 90px); margin: 0 0 12px; }
-  #start { padding: 10px 18px; margin: 6px 0 10px; }
+  .intro h1 {
+    font-size: min(17vh, 90px);
+    margin: 0 0 12px;
+  }
+  #start {
+    padding: 10px 18px;
+    margin: 6px 0 10px;
+  }
 }
