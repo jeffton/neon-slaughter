@@ -282,9 +282,13 @@ test('hidden sessions never rejoin after a minute unless the original socket pro
   monotonic += 60_000;
   watchdog();
   visible(true);
+  const resumedPing = survived.socket.sent.at(-1).n;
+  monotonic += 1000;
   watchdog();
   assert.notEqual(survived.socket.closed, true, 'slow watchdog gives the original socket time to answer');
-  survived.socket.pong(survived.socket.sent.at(-1).n);
+  assert.ok(survived.socket.sent.at(-1).n > resumedPing, 'a second ping can be sent before the proof arrives');
+  survived.socket.pong(resumedPing);
+  assert.equal(survived.client.latency, null, 'an older ping does not contribute RTT');
   wall += 60_000;
   survived.socket.cut();
   tickRetry();

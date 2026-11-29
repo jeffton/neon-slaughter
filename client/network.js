@@ -206,10 +206,14 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         lastStateAt = now;
         receiveState(message, now);
       }
-      else if (message.t === 'pong' && message.n === pingSent?.n) {
-        if (resumePingAfter !== undefined && message.n > resumePingAfter) resumePingAfter = undefined;
-        const rtt = now - pingSent.at;
-        latency = Math.round(latency === null ? rtt : mix(latency, rtt, 0.25));
+      else if (message.t === 'pong') {
+        if (resumePingAfter !== undefined && message.n > resumePingAfter && message.n <= pingSeq) {
+          resumePingAfter = undefined;
+        }
+        if (message.n === pingSent?.n) {
+          const rtt = now - pingSent.at;
+          latency = Math.round(latency === null ? rtt : mix(latency, rtt, 0.25));
+        }
       }
     });
     ws.addEventListener('close', ({ code }) => disconnect(ws, code));
