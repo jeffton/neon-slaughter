@@ -199,8 +199,9 @@ const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
 function invertPreference(value) {
   try {
-    if (value === undefined) return localStorage.getItem(invertKey) === "true";
-    localStorage.setItem(invertKey, String(value));
+    const storage = window.localStorage;
+    if (value === undefined) return storage?.getItem(invertKey) === "true";
+    storage?.setItem(invertKey, String(value));
   } catch (error) {
     if (error.name !== "SecurityError" && error.name !== "QuotaExceededError") throw error;
     console.warn("Could not access the saved Invert Y preference.", error);
