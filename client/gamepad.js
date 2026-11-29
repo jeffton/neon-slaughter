@@ -61,6 +61,7 @@ export function bindGamepad() {
   return {
     suspend,
     clearActions() {
+      for (const { controls } of pads.values()) controls[4] = controls[5] = 0;
       pendingActionMasks.clear();
       for (const pad of navigator.getGamepads?.() ?? []) {
         if (!pad?.connected) continue;

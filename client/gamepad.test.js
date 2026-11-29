@@ -27,6 +27,7 @@ test('life transitions keep held sticks but require a fresh jump or trigger pres
   assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 1, 0]);
   pad.buttons[7].pressed = true;
   gamepad.clearActions();
+  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 0, 0]);
   for (let frame = 0; frame < 2; frame++) {
     gamepad.poll();
     assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 0, 0]);
