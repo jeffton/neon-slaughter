@@ -3,23 +3,18 @@ import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import { WebSocket } from 'ws';
 import { createArcServer } from '../server/main.js';
 import { Game } from '../server/game.js';
 import { openClient, startTouch, until } from './browser.mjs';
 import { layout } from './controls.mjs';
+import { connectAttacker, stickArena } from './stick-death-fixture.mjs';
 
 const output = process.env.QA_OUTPUT ?? 'test-results/touch-respawn';
 const center = box => [box.x + box.width / 2, box.y + box.height / 2];
-const arena = {
-  boxes: [{ x: 0, y: -1, z: 0, w: 24, h: 2, d: 24 }, { x: 0, y: 1.5, z: -5.82, w: 24, h: 3, d: 1 }],
-  spawns: [{ x: 0, y: 0, z: -5, yaw: 0 }, { x: 0, y: 0, z: 0, yaw: 0 }],
-  pads: [], navNodes: [],
-};
 const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'] });
 
 async function run(kind) {
-  const game = new Game({ bots: 0, arena });
+  const game = new Game({ bots: 0, arena: stickArena });
   const app = createArcServer({ game, dist: process.env.QA_DIST ?? 'dist' });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
@@ -32,27 +27,8 @@ async function run(kind) {
     const touch = startTouch(victim);
     const { stick, jump } = await layout(victim.page, true);
     const [sx, sy] = center(stick);
-    enemy = new WebSocket(`ws://${host}/socket`);
-    let enemyId;
-    enemy.on('message', data => {
-      const msg = JSON.parse(data);
-      if (msg.t === 'hello') enemyId = msg.id;
-    });
-    await until('second actual WebSocket entered', () => enemyId && victim.player(enemyId));
-    game.players.get(enemyId).weapon = 'lance';
-    let seq = 0;
-    const send = fire => enemy.send(JSON.stringify({ t: 'input', seq: ++seq, life: game.players.get(enemyId).life,
-      yaw: 0, pitch: 0, x: 0, z: 0, jump: false, fire }));
-    async function fire(kill) {
-      await until('attacker has recharged', () => game.tick >= game.players.get(enemyId).readyAt);
-      const event = game.event;
-      send(true);
-      const shot = await until('lance hits over real match transport', () => game.shots.find(s => s.id > event &&
-        s.player === enemyId && s.hit === victim.id && s.kill === kill));
-      send(false);
-      return shot;
-    }
-    await fire(false);
+    enemy = await connectAttacker(host, game, victim.id);
+    await enemy.fire(false);
     await touch('touchStart', 1, sx, sy);
     await touch('touchMove', 1, sx, sy - 38);
     await until('walking touch pressed into wall', () => victim.inputs.at(-1).z > 0.55);
@@ -60,7 +36,7 @@ async function run(kind) {
 
     let delaySpawn = true;
     victim.skipSnapshot = state => delaySpawn && state.players.some(p => p.id === victim.id && p.life !== initial.life);
-    const lethal = await fire(true);
+    const lethal = await enemy.fire(true);
     await victim.page.waitForFunction(() => document.querySelector('#health').textContent === '0');
     const oldCount = victim.inputs.length;
     const dead = victim.player();
@@ -82,8 +58,12 @@ async function run(kind) {
     if (kind === 'release') assert.deepEqual([firstFresh.x, firstFresh.z], [0, 0]);
     else if (kind === 'redirect') assert.ok(firstFresh.x > 0.55 && Math.abs(firstFresh.z) < 0.05);
     else assert.ok(firstFresh.z > 0.55 && Math.abs(firstFresh.x) < 0.05);
+    let displacement;
     if (kind === 'redirect') {
-      await until('authoritative new life moves with finger still down', () => victim.player().x > 0.3);
+      displacement = await until('authoritative new life moves with finger still down', () => {
+        const p = victim.player();
+        return p.x > 0.3 && p.x;
+      });
       await victim.page.screenshot({ path: join(output, 'held-stick-after-respawn.png') });
     }
     if (kind !== 'release') await touch('touchEnd', 1);
@@ -93,9 +73,9 @@ async function run(kind) {
     });
     await until('server accepts neutral input', () => victim.player().ack >= neutral.seq);
     assert.deepEqual(victim.errors, []);
-    return { kind, lethal, previousLife: initial.life, deadTicks: dead.respawnAt - first.tick, firstFresh, neutral };
+    return { kind, lethal, previousLife: initial.life, deadTicks: dead.respawnAt - first.tick, firstFresh, displacement, neutral };
   } finally {
-    enemy?.terminate();
+    enemy?.close();
     await victim.context.close();
     await app.close();
   }
