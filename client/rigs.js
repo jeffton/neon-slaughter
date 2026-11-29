@@ -1,15 +1,14 @@
 import * as T from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { buildWeapon, createMuzzleFlash, updateMuzzleFlash } from './weapon-art.js';
+import {
+  buildWeapon, createMuzzleFlash, createMuzzleTip, updateMuzzleFlash, weaponKick,
+} from './weapon-art.js';
+import { createCharacter } from './characters.js';
+export { prepareAvatars } from './characters.js';
 
-const box = new T.BoxGeometry(),
-  drum = new T.CylinderGeometry(0.5, 0.5, 1, 12),
-  bevel = new T.SphereGeometry(0.5, 8, 5);
+const bevel = new T.SphereGeometry(0.5, 8, 5);
 const steel = 0x403b51,
-  seam = 0x242837,
-  cream = 0xf3ddbb,
-  copper = 0xa36346;
-const tints = { stitch: 0xffad54, fan: 0x8ef6ec, lance: 0xffcb79, orb: 0xff5869 };
+  seam = 0x242837;
 const recipes = new Map();
 function housing() {
   const verts = [],
@@ -47,33 +46,6 @@ function housing() {
   return g;
 }
 const casing = housing();
-function sculptHead() {
-  const vertices = [], indices = [];
-  const rings = [
-    [-0.5, 0.27, 0.29], [-0.34, 0.39, 0.43],
-    [0.03, 0.5, 0.47], [0.36, 0.47, 0.45], [0.5, 0.32, 0.32],
-  ];
-  for (const [y, width, depth] of rings) {
-    for (let i = 0; i < 8; i++) {
-      const angle = i * Math.PI / 4;
-      vertices.push(Math.sin(angle) * width, y, Math.cos(angle) * depth);
-    }
-  }
-  for (let row = 0; row < rings.length - 1; row++) {
-    for (let i = 0; i < 8; i++) {
-      const a = row * 8 + i, b = row * 8 + (i + 1) % 8;
-      indices.push(a, b, b + 8, a, b + 8, a + 8);
-    }
-  }
-  for (let i = 1; i < 7; i++) indices.push(0, i + 1, i, 32, 32 + i, 33 + i);
-  const geometry = new T.BufferGeometry();
-  geometry.setAttribute('position', new T.Float32BufferAttribute(vertices, 3));
-  geometry.setAttribute('uv', new T.Float32BufferAttribute(new Float32Array(vertices.length / 3 * 2), 2));
-  geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-  return geometry;
-}
-const head = sculptHead();
 function bake(name, recipe) {
   if (!recipes.has(name)) {
     const fields = [[], []],
@@ -113,8 +85,10 @@ function bake(name, recipe) {
   for (const model of recipes.get(name)) g.add(model.clone());
   return g;
 }
-function tool(weapon) {
-  return bake('tool:' + weapon, (add) => buildWeapon(weapon, add));
+function tool(weapon, detailed = false) {
+  const group = bake(`tool:${weapon}:${detailed}`, add => buildWeapon(weapon, add, detailed));
+  group.add(createMuzzleTip(weapon));
+  return group;
 }
 export function createPickup(weapon) {
   const g = tool(weapon);
@@ -122,71 +96,27 @@ export function createPickup(weapon) {
   g.rotation.set(-0.05, 0, -0.12);
   return g;
 }
-function leg(s) {
-  const g = bake('leg:' + s, (add) => {
-    add(bevel, steel, 0, -0.14, 0.015, 0.19, 0.38, 0.24);
-    add(box, copper, 0, -0.32, -0.056, 0.162, 0.12, 0.16);
-    add(box, seam, 0, -0.46, 0.015, 0.125, 0.29, 0.13);
-    add(box, cream, s * 0.033, -0.45, -0.06, 0.09, 0.2, 0.04);
-    add(box, steel, 0, -0.626, -0.055, 0.17, 0.115, 0.295);
-  });
-  g.position.set(s * 0.139, 0.686, 0);
-  return g;
-}
 export function createAvatar(bot) {
-  const group = new T.Group(),
-    accents = bot ? 0xff634b : 0x55eae9;
-  const torso = bake('torso:' + bot, (add) => {
-    add(bevel, seam, 0, 0.22, 0, 0.42, 0.52, 0.32);
-    add(bevel, bot ? 0x723f46 : 0x285761, 0, 0.47, 0, 0.61, 0.42, 0.4);
-    add(box, bot ? 0xc05a48 : 0x18363c, -0.08, 0.49, -0.192, 0.34, 0.28, 0.055, 0, 0, -0.19);
-    add(box, seam, 0.07, 0.47, -0.22, 0.055, 0.37, 0.04, 0, 0, -0.38);
-    add(box, accents, 0.11, 0.48, -0.248, 0.045, 0.08, 0.015, 0, 0, -0.38, true);
-    add(box, seam, 0, 0.24, -0.03, 0.4, 0.09, 0.34);
-    add(box, copper, 0.05, 0.24, -0.21, 0.1, 0.065, 0.025);
-    if (bot) {
-      add(box, steel, -0.32, 0.59, 0.015, 0.28, 0.16, 0.3, 0, 0, 0.2);
-      add(box, copper, -0.177, 0.87, 0.012, 0.08, 0.18, 0.14, 0, 0, -0.15);
-      add(box, steel, -0.21, 1.01, 0.03, 0.038, 0.24, 0.042, 0, 0, 0.22);
-      add(bevel, accents, -0.236, 1.13, 0.03, 0.074, 0.055, 0.055, 0, 0, 0, true);
-    }
-    const skin = bot ? 0x9a5c49 : 0xd5936b;
-    const hair = bot ? 0xd3b39a : 0x211d29;
-    add(box, skin, 0, 0.715, 0, 0.15, 0.16, 0.15);
-    add(head, skin, 0, 0.855, -0.025, 0.31, 0.33, 0.30);
-    add(casing, skin, 0, 0.835, -0.18, 0.052, 0.09, 0.055, -0.18);
-    add(casing, bot ? 0x75493d : 0xa96951, 0, 0.805, -0.187, 0.045, 0.018, 0.026);
-    add(casing, skin, 0, 0.758, -0.13, 0.17, 0.055, 0.08);
-    add(bevel, hair, 0, 0.99, 0.01, 0.31, bot ? 0.10 : 0.14, 0.27);
-    add(box, hair, bot ? -0.105 : 0.09, 0.935, -0.13, 0.095, 0.11, 0.04, 0, 0, bot ? 0.24 : -0.3);
-    for (const s of [-1, 1]) {
-      add(box, seam, s * 0.064, 0.875, -0.157, 0.073, 0.023, 0.014, 0, 0, -s * 0.15);
-      add(box, 0xf2ded0, s * 0.064, 0.853, -0.157, 0.052, 0.018, 0.013);
-      add(box, seam, s * 0.064, 0.853, -0.166, 0.013, 0.019, 0.008);
-      add(bevel, skin, s * 0.283, 0.535, 0, 0.23, 0.25, 0.25);
-      add(box, s === -1 ? (bot ? 0x923f39 : 0x417b80) : skin, s * 0.278, 0.375, -0.05, 0.15, 0.25, 0.15, -0.25);
-      add(box, seam, s * 0.24, 0.31, -0.176, 0.13, 0.13, 0.29, -0.19, -s * 0.24);
-    }
-    add(box, seam, 0, 0.785, -0.158, 0.075, 0.012, 0.012, 0, 0, -0.07);
-    add(box, seam, -0.13, 0.43, -0.215, 0.035, 0.29, 0.025, 0, 0, -0.27);
-    add(box, bot ? 0xdf8865 : 0xddc6a4, -0.13, 0.43, -0.232, 0.012, 0.23, 0.012, 0, 0, -0.27);
-    if (bot) {
-      add(box, seam, 0, 0.794, -0.163, 0.18, 0.058, 0.032);
-      add(box, 0x8c7470, 0, 0.797, -0.183, 0.12, 0.023, 0.012);
-    } else {
-      add(box, seam, 0.09, 0.824, -0.158, 0.016, 0.055, 0.012, 0, 0, 0.32);
-      add(box, 0xeab89a, 0.09, 0.824, -0.168, 0.006, 0.043, 0.006, 0, 0, 0.32);
-    }
+  const group = new T.Group();
+  const { pack, mount, animate } = createCharacter(bot);
+  group.add(pack);
+  const outlines = [];
+  pack.traverse(part => {
+    if (part.name === 'Ink') outlines.push(part);
   });
-  torso.position.y = 0.685;
-  group.add(torso);
-  const legs = [leg(-1), leg(1)];
-  group.add(...legs);
-  const mount = new T.Group();
-  mount.position.set(0.16, 0.36, -0.26);
-  torso.add(mount);
-  group.userData = { legs, torso, mount, phase: 0, t: null, last: new T.Vector2() };
+  group.userData = { mount, animate, outlines, phase: 0, t: null, last: new T.Vector2() };
   return group;
+}
+export function getAvatarMuzzle(group) {
+  return group.userData.mount.getObjectByName('muzzle-tip');
+}
+export function disposeAvatar(group) {
+  group.removeFromParent();
+  const skeletons = new Set();
+  group.traverse(part => {
+    if (part.isSkinnedMesh) skeletons.add(part.skeleton);
+  });
+  for (const skeleton of skeletons) skeleton.dispose();
 }
 const foreground = new Map();
 function keepInFront(group) {
@@ -208,29 +138,25 @@ function keepInFront(group) {
 }
 function equip(data, weapon) {
   if (data.weapon === weapon) return;
-  const model = tool(weapon);
+  const model = tool(weapon, Boolean(data.foreground));
   if (data.foreground) keepInFront(model);
   data.mount.clear();
   data.mount.add(model);
   data.weapon = weapon;
 }
-export function updateAvatar(g, p, clock) {
-  const a = g.userData,
-    d = a.t === null ? 0 : Math.hypot(p.x - a.last.x, p.z - a.last.y);
-  a.phase += Math.min(d, 0.5) * 4.1;
+export function updateAvatar(g, p, clock, viewpoint) {
+  const a = g.userData;
+  const d = a.t === null ? 0 : Math.hypot(p.x - a.last.x, p.z - a.last.y);
   const dt = Math.min(0.1, Math.max(0.001, clock - (a.t ?? clock)));
-  const stride = Math.sin(a.phase) * Math.min(0.63, (d / dt) * 0.14);
-  a.legs.forEach((leg, i) => {
-    leg.rotation.x = i ? stride : -stride;
-  });
-  a.torso.rotation.x = p.pitch * 0.15;
-  a.mount.rotation.x = p.pitch * 0.85;
-  equip(a, p.weapon);
-  a.torso.position.y = 0.685 + Math.abs(stride) * 0.035;
+  a.phase += Math.min(d, 0.5) * 4.1;
   a.t = clock;
   a.last.set(p.x, p.z);
   g.position.set(p.x, p.y, p.z);
   g.rotation.y = p.yaw;
+  const close = g.position.distanceToSquared(viewpoint) < 8 ** 2;
+  for (const outline of a.outlines) outline.visible = close;
+  equip(a, p.weapon);
+  a.animate(p.pitch, dt, d / dt, a.phase);
 }
 export function createViewGun(camera) {
   const g = new T.Group(),
@@ -267,10 +193,11 @@ export function updateViewGun(g, weapon, clock, kick) {
   equip(g.userData, weapon);
   updateMuzzleFlash(g.userData.flash, weapon, clock, kick);
   const aspect = g.parent.aspect;
+  const recoil = weaponKick(weapon);
   g.position.set(
-    Math.min(0.19, 0.147 * aspect) + Math.sin(clock * 1.37) * 0.002,
-    -0.19 + Math.sin(clock * 1.85) * 0.002 + kick * 0.018,
-    -0.43 + kick * 0.046,
+    Math.min(0.17, 0.147 * aspect) + Math.sin(clock * 1.37) * 0.002,
+    -0.18 + Math.sin(clock * 1.85) * 0.002 + kick * recoil.lift,
+    -0.47 + kick * recoil.recoil,
   );
-  g.rotation.set(0.015 + kick * 0.105, 0.075, -0.045 - kick * 0.022);
+  g.rotation.set(-0.055 + kick * recoil.pitch, 0.30, -0.045 + kick * recoil.roll);
 }
