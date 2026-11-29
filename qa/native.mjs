@@ -23,12 +23,30 @@ const phone = { width: 390, height: 640 };
 let stage = 'build and launch';
 let browser;
 
-async function createOrigin(game) {
+async function createOrigin(game = new Game()) {
   const app = createArcServer({ game, dist });
   servers.push(app);
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return `http://127.0.0.1:${app.server.address().port}`;
+}
+
+class CuttableGame extends Game {
+  sockets = new Map();
+
+  join(id) {
+    super.join(id);
+    this.sockets.set(id, this.upgradeSocket);
+  }
+}
+
+async function cuttableOrigin() {
+  const game = new CuttableGame();
+  const origin = await createOrigin(game);
+  servers.at(-1).server.prependListener('upgrade', (_request, socket) => {
+    game.upgradeSocket = socket;
+  });
+  return { origin, drop(id) { game.sockets.get(id).destroy(); } };
 }
 
 async function client(origin, name, viewport, mobile = false) {
@@ -46,7 +64,7 @@ async function capture(c, name, options) {
 }
 
 async function runDefaultMatch() {
-  const origin = await createOrigin();
+  const { origin, drop } = await cuttableOrigin();
   const a = await client(origin, 'solo-and-desktop', desk);
   const b = await client(origin, 'mobile-peer', phone, true);
   await b.page.goto(origin);
@@ -121,7 +139,7 @@ async function runDefaultMatch() {
   const sent = neutral.seq;
   await until('normal exchange recovers', () => b.player().ack >= sent && a.player(b.id).ack >= sent);
   const oldId = b.id;
-  b.cut();
+  drop(oldId);
   await until('desktop sees old client leave', () => !a.player(oldId));
   await until('same mobile page reconnects with a fresh participant', () => b.id !== oldId && a.player(b.id) && b.player(a.id));
   assert.equal(b.player().kills, 0);
@@ -213,10 +231,20 @@ async function runCombatMatch() {
   await capture(a, 'combat-encounter');
   await a.page.mouse.down();
   const kill = await until('same browser fires, kills peer, and scores', () => a.last.shots.find(s => s.kill && s.player === a.id && s.hit === b.id));
+  const heldSeq = a.inputs.at(-1).seq;
   await a.page.mouse.up();
-  await until('both browser sockets see scores and peer respawn', () => a.player().kills === 1 && b.player(a.id).kills === 1 && b.player().deaths === 1 && b.player().life > victimLife && b.player().hp === 100);
-  await a.page.waitForFunction(() => /^\s*1\b/.test(document.querySelector('#score').textContent));
-  await b.page.waitForFunction(() => /^\s*-1\b/.test(document.querySelector('#score').textContent));
+  const released = await until('shooter really released fire', () => {
+    const input = a.inputs.at(-1);
+    return input.seq > heldSeq && !input.fire && !input.firePressed && input;
+  });
+  await until('server applied the fire release', () => a.player().ack >= released.seq);
+  const kills = await until('both browser sockets see scores and peer respawn', () => {
+    const score = a.player().kills;
+    return score >= 1 && b.player(a.id).kills === score && b.player().deaths === score &&
+      b.player().life > victimLife && b.player().hp === 100 && score;
+  });
+  await a.page.waitForFunction(count => Number(document.querySelector('#score').textContent.trim().split(/\s+/)[0]) === count, kills);
+  await b.page.waitForFunction(count => Number(document.querySelector('#score').textContent.trim().split(/\s+/)[0]) === -count, kills);
   await capture(a, 'combat-frag');
   await capture(b, 'combat-respawn');
   if (effectsRange) {

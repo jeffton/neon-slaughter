@@ -81,7 +81,6 @@ function traceSocket(client, route) {
     for (const timer of pending) clearTimeout(timer);
     pending.clear();
   }
-  client.cut = () => { close(); upstream.close({ code: 1012 }); route.close({ code: 1012 }); };
   route.onMessage(raw => forward(raw, upstream, 'out'));
   upstream.onMessage(raw => forward(raw, route, 'in'));
   route.onClose((code, reason) => {
