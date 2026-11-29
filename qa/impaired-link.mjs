@@ -251,13 +251,15 @@ try {
   }
   capture.kill();
   assert.deepEqual(await captureExit, [0, null]);
-  const streams = Object.values(JSON.parse(trace.slice('ready\n'.length)));
+  const { connections, captureDrops } = JSON.parse(trace.slice('ready\n'.length));
+  assert.equal(captureDrops, 0, 'packet capture had no dropped samples');
+  const streams = Object.values(connections);
   assert.equal(streams.length, 2, 'packet capture found both WebSocket upgrades');
   const tcpDelivery = streams.map(segments => ({ baseline: linkDelivery(segments, baselineFrom, baselineTo),
     impaired: linkDelivery(segments, impairedFrom, impairedTo) }));
-  assert.ok(tcpDelivery.some(stream => stream.impaired.headOfLineHoldMs.n > 0), 'loss blocked ordered TCP payload');
+  assert.ok(tcpDelivery.some(stream => stream.impaired.headOfLineHoldMs.n > 0), 'out-of-order packets held up contiguous TCP payload');
   console.log(JSON.stringify({ commit: run('git', 'rev-parse', 'HEAD'), chromium: browser.version(), baseline, impaired,
-    netem, retrans, tcpDelivery, icmpSummary: stdout.trim().split('\n').slice(-2), shared, movements: moves,
+    netem, retrans, captureDrops, tcpDelivery, icmpSummary: stdout.trim().split('\n').slice(-2), shared, movements: moves,
     recoveredCommon, recoveredGapsMs: recoveredStates.map(gaps) }, null, 2));
 } finally {
   if (capture && capture.exitCode === null) {

@@ -7,22 +7,30 @@ import time
 
 port = int(sys.argv[1])
 connections = {}
+SO_TIMESTAMPNS_NEW = 64
+SOL_PACKET = 263
+PACKET_STATISTICS = 6
 
 
 def finish(*_):
-    print(json.dumps(connections), flush=True)
+    _, drops = struct.unpack('=II', sock.getsockopt(SOL_PACKET, PACKET_STATISTICS, 8))
+    print(json.dumps({'connections': connections, 'captureDrops': drops}), flush=True)
     sys.exit(0)
 
 
 signal.signal(signal.SIGTERM, finish)
 with socket.socket(socket.AF_PACKET, socket.SOCK_DGRAM, socket.htons(0x0800)) as sock:
+    sock.setsockopt(socket.SOL_SOCKET, SO_TIMESTAMPNS_NEW, 1)
     sock.bind(('lo', 0))
+    epoch_offset = time.time_ns() - time.monotonic_ns()
     print('ready', flush=True)
     while True:
-        packet, address = sock.recvfrom(65535)
-        now = time.monotonic_ns() / 1e6
+        packet, control, _, address = sock.recvmsg(65535, socket.CMSG_SPACE(16))
         if address[2] != socket.PACKET_HOST or packet[9] != socket.IPPROTO_TCP:
             continue
+        seconds, nanos = next(struct.unpack('=qq', data) for level, kind, data in control
+                             if level == socket.SOL_SOCKET and kind == SO_TIMESTAMPNS_NEW)
+        now = (seconds * 10**9 + nanos - epoch_offset) / 1e6
         offset = (packet[0] & 15) * 4
         source, dest, seq = struct.unpack_from('!HHI', packet, offset)
         if source != port:
