@@ -96,6 +96,24 @@ async function main(origin) {
   await page.mouse.up();
   await until('next explicit click creates an authoritative shot', () => shots().length === 1);
   await page.evaluate(() => document.exitPointerLock());
+  await menu(page, 'RESUME');
+  await page.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    const original = canvas.requestPointerLock;
+    canvas.requestPointerLock = () => {
+      canvas.requestPointerLock = original;
+      window.resumeDenied = true;
+      return Promise.reject(new DOMException('Browser relock cooldown', 'NotAllowedError'));
+    };
+  });
+  await page.mouse.click(678, 356);
+  await page.waitForFunction(() => window.resumeDenied);
+  await menu(page, 'RESUME');
+  await unlocked(page);
+  assert.equal(shots().length, 1);
+  checkSameSession();
+  await resume('mouse retry after denied lock', () => page.mouse.click(640, 370));
+  await page.evaluate(() => document.exitPointerLock());
   await resume('unlocked pointer, then background touch tap', async () => {
     const touch = startTouch(desktop);
     await touch('touchStart', 1, 655, 345);

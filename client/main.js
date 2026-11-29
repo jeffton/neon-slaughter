@@ -70,7 +70,8 @@ let net,
   lastFire = 0,
   spawnView,
   previousPlayers = [],
-  authoritativeLife;
+  authoritativeLife,
+  awaitingPointer = false;
 let weapon = "stitch";
 const fireRates = Object.fromEntries(
   Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]),
@@ -94,6 +95,7 @@ function flash(text, duration = 900) {
 function disconnect() {
   net?.close();
   net = null;
+  awaitingPointer = false;
   setMenuView();
   effects.reset();
   wounds.clear();
@@ -115,7 +117,7 @@ function disconnect() {
   document.querySelector("#health").textContent = "—";
   showRecord("—", "—");
 }
-function enter(pointer = true) {
+function beginPlay() {
   audio.start();
   if (!net)
     net = createNetwork({
@@ -181,12 +183,26 @@ function enter(pointer = true) {
         }
       },
     });
-  input.start(pointer);
+  input.start(false);
   overlay.classList.add("hidden", "playing");
 }
+function clearPointerRequest() {
+  awaitingPointer = false;
+}
+function enter(pointer = true) {
+  if (!pointer || !matchMedia("(pointer:fine)").matches) {
+    clearPointerRequest();
+    beginPlay();
+  } else if (!awaitingPointer) {
+    awaitingPointer = true;
+    renderer.domElement.requestPointerLock()?.catch(clearPointerRequest);
+  }
+}
 overlay.addEventListener("click", (e) => {
-  if (e.target === startButton || (net && overlay.classList.contains("playing"))) enter();
+  if (net && overlay.classList.contains("playing")) enter();
+  else if (e.target === startButton) enter(e.pointerType !== "touch");
 });
+document.addEventListener("pointerlockerror", clearPointerRequest);
 const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
 function invertPreference(value) {
@@ -222,11 +238,11 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyM" && !e.repeat && overlay.classList.contains("hidden")) audio.toggleMute();
 });
 document.addEventListener("pointerlockchange", () => {
-  if (
-    net &&
-    !document.pointerLockElement &&
-    matchMedia("(pointer:fine)").matches
-  ) {
+  if (document.pointerLockElement === renderer.domElement) {
+    if (awaitingPointer) beginPlay();
+    else if (!net) document.exitPointerLock();
+    clearPointerRequest();
+  } else if (net && !document.pointerLockElement && matchMedia("(pointer:fine)").matches) {
     input.clear();
     deathBlink.cancel();
     corpses.clear();
