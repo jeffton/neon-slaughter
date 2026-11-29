@@ -10,7 +10,8 @@ import * as arena from '../shared/arena.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { distance, openClient, startFault, until } from './browser.mjs';
-import { controller, desktop, mobile } from './controls.mjs';
+import { controller, desktop } from './controls.mjs';
+import { mobile, touchCombat } from './touch.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results', 'native'));
@@ -156,6 +157,30 @@ async function runDefaultMatch() {
   await b.context.close();
 }
 
+async function runTouchCombat() {
+  stage = 'native touchscreen / centered authoritative hits on both halves';
+  const spawns = [
+    { x: -7, y: 0, z: -12.5, yaw: Math.PI },
+    { x: -7, y: 0, z: -8.7, yaw: 0 },
+  ];
+  const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns, pads: [] } }));
+  const shooter = await client(origin, 'touch-shooter', phone, true);
+  const victim = await client(origin, 'touch-target', phone, true);
+  await victim.go();
+  await shooter.page.goto(origin);
+  const victimHp = victim.player().hp;
+  await shooter.page.locator('#mute').tap();
+  assert.equal(await shooter.page.locator('#mute').getAttribute('aria-pressed'), 'true', 'menu tap toggles audio');
+  assert.equal(shooter.joins.length, 0, 'menu tap does not join');
+  await shooter.page.locator('#start').tap();
+  await until('touch joins and sends neutral input', () => shooter.player()?.ack > 4);
+  assert.equal(shooter.inputs.some(input => input.fire || input.firePressed), false, 'menu and join taps do not fire');
+  assert.equal(shooter.player(victim.id).hp, victimHp);
+  results.touchCombat = await touchCombat(shooter, victim, capture);
+  await shooter.context.close();
+  await victim.context.close();
+}
+
 async function runArt() {
   const views = [
     { name: 'floor', pose: { x: -2, y: 0, z: 12 }, aim: [-0.25, 0.15] },
@@ -293,8 +318,10 @@ try {
   await cdp.detach();
   if (process.env.QA_ART_ONLY) await runArt();
   else if (process.env.QA_COMBAT_ONLY || process.env.QA_EFFECTS_RANGE) await runCombatMatch();
+  else if (process.env.QA_TOUCH_COMBAT_ONLY) await runTouchCombat();
   else {
     await runDefaultMatch();
+    await runTouchCombat();
     await runCombatMatch();
   }
   for (const c of clients) assert.deepEqual(c.errors, [], `${c.name} browser errors`);

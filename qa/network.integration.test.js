@@ -266,34 +266,43 @@ test('bursts coalesce to current controls without dropping jump or fire or retai
   assert.equal(game.event, 1, 'coalesced release does not keep firing after the pulse');
 });
 
-test('touch button events retain a new press after a release between fixed steps', () => {
-  const fire = new EventTarget();
-  fire.setPointerCapture = () => {};
+test('canvas distinguishes a tap between fixed steps from a coalesced out-and-back swipe', () => {
+  const canvas = new EventTarget();
+  canvas.setPointerCapture = () => {};
   const stick = new EventTarget();
   stick.querySelector = () => ({ style: {} });
+  const jump = new EventTarget();
   const window = new EventTarget();
-  const mock = {
-    addEventListener: window.addEventListener.bind(window),
-    document: {
-      querySelector: () => stick,
-      getElementById: (id) => id === 'fire' ? fire : new EventTarget(),
-    },
-  };
+  const document = new EventTarget();
+  document.querySelector = selector => selector === '#stick' ? stick : jump;
+  const mock = { document, innerWidth: 390, addEventListener: window.addEventListener.bind(window) };
   const original = Object.getOwnPropertyDescriptors(globalThis);
+  const event = type => Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', clientX: 55, clientY: 170 });
   try {
     Object.assign(globalThis, mock);
-    const input = createInput(new EventTarget());
+    const input = createInput(canvas);
     input.start(false);
-    fire.dispatchEvent(new Event('pointerdown'));
-    const held = input.sample();
-    assert.deepEqual([held.fire, held.firePressed], [true, true]);
-    fire.dispatchEvent(new Event('pointerup'));
-    fire.dispatchEvent(new Event('pointerdown'));
-    fire.dispatchEvent(new Event('pointerup'));
+    canvas.dispatchEvent(event('pointerdown'));
+    assert.equal(input.sample().firePressed, false);
+    canvas.dispatchEvent(event('pointerup'));
+    assert.equal(input.sample().firePressed, true);
+    canvas.dispatchEvent(event('pointerdown'));
+    canvas.dispatchEvent(event('pointerup'));
     const tap = input.sample();
     assert.equal(tap.fire, false);
     assert.equal(tap.firePressed, true);
     assert.equal(input.sample().firePressed, false);
+
+    const from = { pointerId: 2, pointerType: 'touch', clientX: 275, clientY: 170 };
+    const at = x => ({ ...from, clientX: x });
+    canvas.dispatchEvent(Object.assign(new Event('pointerdown'), from));
+    canvas.dispatchEvent(Object.assign(new Event('pointermove'), at(279), {
+      getCoalescedEvents: () => [at(317), at(279)],
+    }));
+    canvas.dispatchEvent(Object.assign(new Event('pointerup'), at(279)));
+    const swipe = input.sample();
+    assert.equal(swipe.firePressed, false, 'outbound segment exceeds tap slop despite returning');
+    assert.ok(Math.abs(swipe.yaw + 4 * 0.006) < 0.0001, 'right swipe aim follows net displacement');
   } finally {
     for (const key of Object.keys(mock)) {
       if (original[key]) Object.defineProperty(globalThis, key, original[key]);

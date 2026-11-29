@@ -133,9 +133,16 @@ export function startTouch(client) {
   const points = new Map();
   const cdp = client.context.newCDPSession(client.page);
   return async (type, id, x, y) => {
-    if (type === 'touchEnd') points.clear();
-    else points.set(id, { id, x, y });
-    await (await cdp).send('Input.dispatchTouchEvent', { type, touchPoints: [...points.values()] });
+    if (type === 'touchEnd' || type === 'touchCancel') {
+      const touchPoints = id === undefined ? [] : [points.get(id)];
+      await (await cdp).send('Input.dispatchTouchEvent', { type, touchPoints });
+      if (id === undefined) points.clear();
+      else points.delete(id);
+      return;
+    }
+    const point = { id, x, y };
+    points.set(id, point);
+    await (await cdp).send('Input.dispatchTouchEvent', { type, touchPoints: [point] });
   };
 }
 
