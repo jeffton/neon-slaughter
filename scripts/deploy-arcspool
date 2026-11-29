@@ -63,9 +63,11 @@ restore_routing() {
         fi
         if [[ $service_start_attempted == yes ]]; then systemctl restart "$unit" || return 1; fi
         if [[ $client_only == yes ]]; then
-            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" || return 1
+            local route=current
+            if [[ $replace_site == yes ]]; then route=legacy; fi
+            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" "$route" || return 1
             if [[ $replace_site == no ]]; then
-                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" || return 1
+                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" "$route" || return 1
             fi
             verify_running "$client_pid" "$client_runtime" || return 1
         fi
@@ -221,8 +223,8 @@ activate() {
         systemctl reload nginx
     fi
     if [[ $client_only == yes ]]; then
-        public_smoke "$release" "$hostname" --no-admission
-        public_smoke "$release" "$legacy" --no-admission
+        public_smoke "$release" "$hostname" --no-admission "$release/dist" current
+        public_smoke "$release" "$legacy" --no-admission "$release/dist" current
         verify_running "$client_pid" "$client_runtime"
     else
         public_smoke "$release" "$hostname"

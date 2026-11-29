@@ -32,6 +32,7 @@ server {
     location = / {
         try_files /index.html =404;
         add_header Cache-Control no-cache;
+        add_header X-Bruiseworks-Route current;
     }
 
     location /assets/ {
