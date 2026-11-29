@@ -1,0 +1,8 @@
+{
+  "name": "bruiseworks-character-tools",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "meshoptimizer": "1.3.0"
+  }
+}

@@ -40,11 +40,29 @@ function inkModel(scene) {
   for (const [part, edge] of outlines) part.add(edge);
 }
 
+const distantGeometry = new Map();
+function loadRiveterLod(asset) {
+  const jobs = [];
+  asset.scene.traverse(part => {
+    if (!part.isMesh) return;
+    jobs.push(asset.parser.getDependency('accessor', part.userData.lodIndex).then(indices => {
+      const geometry = new T.BufferGeometry();
+      for (const [name, attribute] of Object.entries(part.geometry.attributes)) {
+        geometry.setAttribute(name, attribute);
+      }
+      geometry.setIndex(indices);
+      distantGeometry.set(part.geometry, geometry);
+    }));
+  });
+  return Promise.all(jobs);
+}
+
 let models;
 let preparation;
 export function prepareAvatars() {
   preparation ??= Promise.all([riveterUrl, hairUrl, loaderUrl].map(url => new GLTFLoader().loadAsync(url)))
-    .then(([worker, hair, yard]) => {
+    .then(async ([worker, hair, yard]) => {
+      await Promise.all([loadRiveterLod(worker), loadRiveterLod(hair)]);
       const head = worker.scene.getObjectByName('Head');
       worker.scene.updateMatrixWorld(true);
       hair.scene.updateMatrixWorld(true);
@@ -145,6 +163,18 @@ function poseArm(arm, mount, pitch) {
 function buildRiveter() {
   const scene = clone(models.worker.scene);
   scene.updateMatrixWorld(true);
+  const meshes = [];
+  scene.traverse(part => {
+    if (part.name !== 'Ink' && distantGeometry.has(part.geometry)) {
+      meshes.push({ part, near: part.geometry, far: distantGeometry.get(part.geometry) });
+    }
+  });
+  let distant = false;
+  function setDistant(next) {
+    if (next === distant) return;
+    distant = next;
+    for (const { part, near, far } of meshes) part.geometry = distant ? far : near;
+  }
   const arms = ['r', 'l'].map(side => buildArm(scene, side));
   const head = joint(scene, 'Head');
   const legs = ['r', 'l'].map(side => ['thigh', 'calf', 'foot'].map(bone => joint(scene, `${bone}_${side}`)));
@@ -155,7 +185,7 @@ function buildRiveter() {
   mount.position.set(0.104, 1.204, -0.245);
   pack.add(scene, mount);
   let previousPitch;
-  return { pack, mount, animate(pitch, _dt, speed, phase) {
+  return { pack, mount, setDistant, animate(pitch, _dt, speed, phase) {
     const stride = Math.min(speed * 0.15, 0.59);
     pack.position.y = Math.sin(phase * 2) * stride * 0.032;
     legs.forEach(([thigh, knee, foot], i) => {

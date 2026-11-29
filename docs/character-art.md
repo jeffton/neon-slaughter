@@ -14,11 +14,15 @@ a08346d538aa39fbea9fa492e03620d1860fc6214eedd62a4f5db373ac6fca01  Sci-Fi Essenti
 
 Riveter uses the source skin weights and face geometry. The exporter paints workwear onto the source UV atlas and fits the body mesh to wider work trousers and boots. The yard loader uses the source idle and run clips with a repaint and reduced width. The client uses banded lighting, an ink shell and a presentation-only weapon pose; neither model changes the existing hit volume.
 
+The distant Riveter uses 1,952 triangles instead of 15,619 for body, eyes, brows and hair. Meshoptimizer weighs normals, UVs and grouped skin influences during simplification. Both levels use the same vertex streams, textures, and animated skeleton. The alternate indices are bundled in the two existing GLBs, without additional downloads or loaders. The distant mesh starts at 7.5 m and returns to full detail inside 6.8 m.
+
 With both free standard archives unpacked, use Python with NumPy, Pillow and SciPy:
 
 ```sh
 python scripts/bake-characters.py \
   'Universal Base Characters[Standard]' 'Sci-Fi Essentials Kit' client/character-art
+npm ci --prefix scripts/character-tools
+node scripts/character-tools/bake-riveter-lod.mjs
 ```
 
 The first input points to the directory containing `Base Characters`; the second points to the directory containing `glTF`.

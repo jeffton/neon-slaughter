@@ -98,13 +98,13 @@ export function createPickup(weapon) {
 }
 export function createAvatar(bot) {
   const group = new T.Group();
-  const { pack, mount, animate } = createCharacter(bot);
+  const { pack, mount, animate, setDistant } = createCharacter(bot);
   group.add(pack);
   const outlines = [];
   pack.traverse(part => {
     if (part.name === 'Ink') outlines.push(part);
   });
-  group.userData = { mount, animate, outlines, phase: 0, t: null, last: new T.Vector2() };
+  group.userData = { mount, animate, setDistant, outlines, distant: false, phase: 0, t: null, last: new T.Vector2() };
   return group;
 }
 export function getAvatarMuzzle(group) {
@@ -153,8 +153,12 @@ export function updateAvatar(g, p, clock, viewpoint) {
   a.last.set(p.x, p.z);
   g.position.set(p.x, p.y, p.z);
   g.rotation.y = p.yaw;
-  const close = g.position.distanceToSquared(viewpoint) < 8 ** 2;
-  for (const outline of a.outlines) outline.visible = close;
+  const distance = g.position.distanceToSquared(viewpoint);
+  if (a.setDistant) {
+    a.distant = distance >= (a.distant ? 6.8 : 7.5) ** 2;
+    a.setDistant(a.distant);
+  }
+  for (const outline of a.outlines) outline.visible = !a.distant && distance < 8 ** 2;
   equip(a, p.weapon);
   a.animate(p.pitch, dt, d / dt, a.phase);
 }
