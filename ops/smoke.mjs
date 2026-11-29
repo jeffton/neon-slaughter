@@ -18,7 +18,10 @@ async function verify(path, file) {
     if (path === '/') {
         assert.match(response.headers.get('content-type'), /^text\/html/);
         const route = process.argv[5];
-        if (route) assert.equal(response.headers.get('x-bruiseworks-route'), route === 'current' ? route : null);
+        if (route) {
+            assert.equal(response.headers.get('x-arcspool-route'), route === 'neonslaughter' ? route : null);
+            assert.equal(response.headers.get('x-bruiseworks-route'), route === 'bruiseworks' ? 'current' : null);
+        }
     }
     const content = Buffer.from(await response.arrayBuffer());
     assert.equal(Buffer.compare(content, await readFile(file)), 0, `Byte mismatch at ${path}`);

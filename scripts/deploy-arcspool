@@ -4,8 +4,10 @@ set -euo pipefail
 root=/var/www/arcspool
 unit=arcspool.service
 unit_path=/etc/systemd/system/$unit
-hostname=bruiseworks.roybot.se
+hostname=neonslaughter.roybot.se
+bruiseworks=bruiseworks.roybot.se
 legacy=arcspool.roybot.se
+public_hosts=("$hostname" "$bruiseworks" "$legacy")
 site=/etc/nginx/sites-available/$legacy
 enabled=/etc/nginx/sites-enabled/$legacy
 local_origin=http://127.0.0.1:3161
@@ -19,7 +21,8 @@ client_only=no
 client_pid=''
 client_runtime=''
 replace_site=no
-prior_route=current
+prior_route=neonslaughter
+prior_hosts=("${public_hosts[@]}")
 
 stage_release() {
     local repo rev stage
@@ -70,7 +73,7 @@ replace_vhost() {
 }
 
 restore_routing() {
-    local failed=0
+    local failed=0 domain
     if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
     if [[ -n $previous ]]; then
         point_current "$previous" || return 1
@@ -80,10 +83,9 @@ restore_routing() {
         fi
         if [[ $service_start_attempted == yes ]]; then systemctl restart "$unit" || return 1; fi
         if [[ $client_only == yes ]]; then
-            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" "$prior_route" || return 1
-            if [[ $prior_route == current ]]; then
-                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" "$prior_route" || return 1
-            fi
+            for domain in "${prior_hosts[@]}"; do
+                public_smoke "$new_release" "$domain" --no-admission "$root/$previous/dist" "$prior_route" || return 1
+            done
             verify_running "$client_pid" "$client_runtime" || return 1
         fi
         return 0
@@ -148,7 +150,7 @@ verify_running() {
 }
 
 activate() {
-    local stage rev release path unit_digest site_digest pid
+    local stage rev release path unit_digest site_digest pid domain
     [[ $EUID == 0 ]] || { echo 'Run activate with sudo.' >&2; exit 1; }
     stage=$(realpath -- "$1")
     [[ $stage =~ ^/var/tmp/arcspool-stage\.[[:alnum:]]{8}$ ]]
@@ -185,7 +187,13 @@ activate() {
             if ! cmp -s "$stage/ops/arcspool.nginx" "$site"; then
                 cmp "$root/$previous/ops/arcspool.nginx" "$site"
                 replace_site=yes
-                if ! grep -Fq 'add_header X-Bruiseworks-Route current;' "$site"; then prior_route=legacy; fi
+                if grep -Fq 'add_header X-Bruiseworks-Route current;' "$site"; then
+                    prior_route=bruiseworks
+                    prior_hosts=("$bruiseworks" "$legacy")
+                elif ! grep -Fq 'add_header X-Arcspool-Route neonslaughter;' "$site"; then
+                    prior_route=legacy
+                    prior_hosts=("$legacy")
+                fi
             fi
         else
             cmp "$stage/ops/arcspool.nginx" "$site"
@@ -250,14 +258,14 @@ activate() {
         nginx_reloaded=yes
         systemctl reload nginx
     fi
-    if [[ $client_only == yes ]]; then
-        public_smoke "$release" "$hostname" --no-admission "$release/dist" current
-        public_smoke "$release" "$legacy" --no-admission "$release/dist" current
-        verify_running "$client_pid" "$client_runtime"
-    else
-        public_smoke "$release" "$hostname"
-        public_smoke "$release" "$legacy"
-    fi
+    for domain in "${public_hosts[@]}"; do
+        if [[ $client_only == yes ]]; then
+            public_smoke "$release" "$domain" --no-admission "$release/dist" neonslaughter
+        else
+            public_smoke "$release" "$domain" --admission "$release/dist" neonslaughter
+        fi
+    done
+    if [[ $client_only == yes ]]; then verify_running "$client_pid" "$client_runtime"; fi
     if [[ -z $previous ]]; then systemctl enable "$unit"; fi
     trap - EXIT
     printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"

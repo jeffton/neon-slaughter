@@ -1,6 +1,6 @@
-# BRUISEWORKS deployment
+# NEON SLAUGHTER deployment
 
-`https://bruiseworks.roybot.se` is canonical. `https://arcspool.roybot.se` remains a full alias without redirects between names. Both use the existing wildcard DNS and TLS certificate and proxy `/socket` to the same match. The internal `arcspool.service` and `/var/www/arcspool` stay in place. Nginx serves the browser build from `current/dist`; `/healthz` remains loopback only on `127.0.0.1:3161`.
+`https://neonslaughter.roybot.se` is canonical. `https://bruiseworks.roybot.se` and `https://arcspool.roybot.se` remain full aliases without redirects between names. Both use the existing wildcard DNS and TLS certificate and proxy `/socket` to the same match. The internal `arcspool.service` and `/var/www/arcspool` stay in place. Nginx serves the browser build from `current/dist`; `/healthz` remains loopback only on `127.0.0.1:3161`.
 
 ## Stage the approved commit (no activation)
 
@@ -14,7 +14,7 @@ stage=$(git show "$rev:scripts/deploy-arcspool" | bash -s -- stage "$rev")
 
 ## Activate only after release approval
 
-Use `activate-client` for the BRUISEWORKS rename and browser-only updates. It compares the candidate's server, shared simulation and dependency manifests against the installed release behind the running process, regardless of where `current` points. Activation swaps `current` atomically and gracefully reloads Nginx only if routing changes. It checks the same Node PID and working directory before and after the public probes. Opening the canonical address starts a distinct browser-origin session in the same match.
+Use `activate-client` for the NEON SLAUGHTER rename and browser-only updates. It compares the candidate's server, shared simulation and dependency manifests against the installed release behind the running process, regardless of where `current` points. Activation swaps `current` atomically and gracefully reloads Nginx only if routing changes. It checks the same Node PID and working directory before and after the public probes. Opening the canonical address starts a distinct browser-origin session in the same match.
 
 Existing tabs keep their socket and client code. Before switching `current`, the deploy hard-links immutable `/assets/` files into `asset-history` on the same filesystem. Nginx checks `current` first, then that archive, so older tabs and tabs that loaded during a rollback can still fetch their files. Each asset URL must identify one byte sequence; reusing an archived URL for different bytes fails before cutover. When pruning old releases, keep `asset-history`, `current`, and the release at `/proc/<MainPID>/cwd`.
 
@@ -25,7 +25,7 @@ nginx_sha=$(git show "$rev:ops/arcspool.nginx" | sha256sum | cut -d' ' -f1)
 git show "$rev:scripts/deploy-arcspool" | sudo bash -s -- activate-client "$stage" "$rev" "$unit_sha" "$nginx_sha"
 ```
 
-Before activation, check both names resolve to the VPS, the wildcard certificate covers both, and no other vhost claims either name. Record `systemctl show -p MainPID arcspool.service`, `readlink /var/www/arcspool/current`, and established loopback connections (`sudo ss -Htn state established '( sport = :3161 )'`). Active matches are not a blocker for `activate-client`. The script validates Nginx before reloading and probes both public names for exact built bytes and a same-origin WSS route. The route probe stops before admission so it cannot affect a match, even at capacity. Remove a successful stage with `trash -- "$stage"`.
+Before activation, check that all three names resolve to the VPS, the wildcard certificate covers them, and no other vhost claims them. Record `systemctl show -p MainPID arcspool.service`, `readlink /var/www/arcspool/current`, and established loopback connections (`sudo ss -Htn state established '( sport = :3161 )'`). Active matches are not a blocker for `activate-client`. The script validates Nginx before reloading and probes all three public names for exact built bytes, the NEON SLAUGHTER vhost marker and a same-origin WSS route. The route probe stops before admission so it cannot affect a match, even at capacity. Remove a successful stage with `trash -- "$stage"`.
 
 Use `activate` for first install or server updates requiring a restart and match reset. On an existing host it requires the staged unit and vhost to match the installed definitions. No other site or service is restarted.
 
@@ -33,4 +33,4 @@ Use `activate` for first install or server updates requiring a restart and match
 
 A failed client-only update restores `current` and the previous vhost if replaced, without restarting the match. It verifies the previous public bytes, WSS route and running PID before quarantining the candidate. A failed server update restores the former `current` and restarts it. A failed first activation removes only its installed unit and vhost. After successful automatic rollback the failed release is kept under `/var/www/arcspool/failed/<COMMIT>.<ATTEMPT>/release`; the same commit can be retried. If rollback fails, inspect routing before retrying.
 
-For an approved manual rollback of a browser-only update, under `/run/lock/arcspool-deploy.lock` restore the prior `current` atomically. If the target's `ops/arcspool.nginx` differs from the installed `/etc/nginx/sites-available/arcspool.roybot.se`, atomically restore that file as well, run `nginx -t` and reload Nginx. Verify the prior public assets and WSS on the target vhost's names and confirm the Node PID is unchanged. Reverting the rename restores the pre-rename vhost, which does not serve the archive; a tab that loaded the rejected rename build must refresh. The legacy hostname and established sockets still serve the old match.
+For an approved manual rollback of a browser-only update, under `/run/lock/arcspool-deploy.lock` restore the prior `current` atomically. If the target's `ops/arcspool.nginx` differs from the installed `/etc/nginx/sites-available/arcspool.roybot.se`, atomically restore that file as well, run `nginx -t` and reload Nginx. Verify the prior public assets and WSS on the target vhost's names and confirm the Node PID is unchanged. Reverting the rename restores the BRUISEWORKS vhost and checks the old build and vhost marker at both existing names. The explicit NEON SLAUGHTER hostname is removed; any response there comes from the default vhost. The asset archive and established sockets remain available on the existing names.
