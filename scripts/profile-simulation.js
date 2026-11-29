@@ -9,7 +9,7 @@ function percentile(values, fraction) {
 }
 
 function profile(humans, arenaName, arena) {
-  const game = new Game({ random: () => arena.id === 'dispatch' ? 0 : arena.id === 'switchyard' ? 0.5 : 0.99 });
+  const game = new Game({ arena, random: () => 0 });
   const ids = Array.from({ length: humans }, () => randomUUID());
   for (const id of ids) game.join(id);
   const costs = [];

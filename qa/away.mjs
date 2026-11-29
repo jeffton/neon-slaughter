@@ -6,7 +6,7 @@ import { Game } from '../server/game.js';
 
 export async function runAway({ createOrigin, client, capture }) {
   let clock = 10_000;
-  const origin = await createOrigin(new Game(), { transport: { now: () => clock } });
+  const origin = await createOrigin(new Game({ random: () => 0 }), { transport: { now: () => clock } });
   const idle = await client(origin, 'idle-mobile', { width: 390, height: 640 }, true);
   const active = await client(origin, 'active-desktop', { width: 960, height: 540 });
   await idle.go();
