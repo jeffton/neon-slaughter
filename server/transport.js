@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
+import { INACTIVE_CLOSE } from '../shared/session.js';
 
 const MATCH_SEATS = 64;
 const INPUT_HZ = 60;
@@ -9,6 +10,18 @@ const SNAPSHOT_EVERY = 2;
 const PING_MS = 2000;
 const HEARTBEAT_MS = 15_000;
 const MAX_PACKET_BYTES = 512;
+const INACTIVE_MS = 60_000;
+const AIM_ACTIVITY_RAD = 0.012;
+
+function recordActivity(peer, command, now) {
+  const { yaw, pitch, x, z, jump, fire, firePressed } = command;
+  const delta = yaw - peer.aim.yaw;
+  if (x || z || jump || fire || firePressed ||
+      Math.hypot(Math.atan2(Math.sin(delta), Math.cos(delta)), pitch - peer.aim.pitch) >= AIM_ACTIVITY_RAD) {
+    peer.activeAt = now;
+    peer.aim = { yaw, pitch };
+  }
+}
 
 function decode(data, binary) {
   if (binary) return null;
@@ -60,7 +73,7 @@ function ping(socket, peer) {
   socket.ping(token);
 }
 
-export function attachTransport(server, game) {
+export function attachTransport(server, game, { now = () => performance.now() } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PACKET_BYTES, autoPong: false });
   const peers = new Map();
   let previous = performance.now();
@@ -75,6 +88,17 @@ export function attachTransport(server, game) {
     wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws));
   }
 
+  function leave(socket, peer) {
+    if (peers.delete(socket)) game.leave(peer.id);
+  }
+
+  function expire(socket, peer, at) {
+    if (at - peer.activeAt < INACTIVE_MS) return false;
+    leave(socket, peer);
+    socket.close(INACTIVE_CLOSE, 'Inactive');
+    return true;
+  }
+
   server.on('upgrade', upgrade);
   wss.on('connection', (socket) => {
     socket.on('error', () => socket.terminate());
@@ -84,8 +108,10 @@ export function attachTransport(server, game) {
     }
     const id = randomUUID();
     game.join(id);
+    const { life, yaw, pitch } = game.players.get(id);
     const peer = {
-      id, pending: null, seq: -1, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
+      id, life, dead: false, aim: { yaw, pitch }, activeAt: now(),
+      pending: null, seq: -1, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
     };
     peers.set(socket, peer);
     socket.on('ping', (payload) => { peer.controlPong = payload; });
@@ -95,12 +121,10 @@ export function attachTransport(server, game) {
       game.setLatency(peer.id, peer.seenPong - peer.challenge.at);
       peer.challenge = undefined;
     });
-    socket.on('close', () => {
-      peers.delete(socket);
-      game.leave(id);
-    });
+    socket.on('close', () => leave(socket, peer));
     socket.on('message', (data, binary) => {
-      if (socket.readyState !== WebSocket.OPEN) return;
+      const at = now();
+      if (socket.readyState !== WebSocket.OPEN || expire(socket, peer, at)) return;
       const command = decode(data, binary);
       if (!command) {
         socket.close(1008, 'Invalid game packet');
@@ -109,6 +133,7 @@ export function attachTransport(server, game) {
       if (command.t === 'ping') {
         peer.pong = command.n;
       } else if (!peer.dead && command.seq > peer.seq && command.life === peer.life) {
+        recordActivity(peer, command, at);
         peer.seq = command.seq;
         command.receivedTick = game.tick;
         command.firePressed ||= (command.fire && !peer.fire) || (peer.pending?.firePressed ?? false);
@@ -122,8 +147,9 @@ export function attachTransport(server, game) {
   });
 
   function tick() {
+    const at = now();
     for (const [socket, peer] of peers) {
-      if (socket.readyState !== WebSocket.OPEN) continue;
+      if (socket.readyState !== WebSocket.OPEN || expire(socket, peer, at)) continue;
       if (peer.controlPong !== null && !socket.bufferedAmount) {
         socket.pong(peer.controlPong);
         peer.controlPong = null;
@@ -139,13 +165,14 @@ export function attachTransport(server, game) {
     }
     const state = game.step();
     for (const peer of peers.values()) {
-      const { life, respawnAt } = game.players.get(peer.id);
+      const { life, respawnAt, yaw, pitch } = game.players.get(peer.id);
       const dead = Boolean(respawnAt);
       if (life !== peer.life || dead !== peer.dead) {
         peer.pending = null;
         peer.fire = false;
         peer.life = life;
         peer.dead = dead;
+        peer.aim = { yaw, pitch };
       }
     }
     if (state.tick % SNAPSHOT_EVERY || !peers.size) return;

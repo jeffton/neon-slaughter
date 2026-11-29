@@ -58,6 +58,7 @@ export function bindGamepad() {
   });
 
   return {
+    suspend,
     poll() {
       if (!focused || document.hidden) {
         suspend();

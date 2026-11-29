@@ -21,8 +21,8 @@ async function until(get, description, timeout = 5000) {
   assert.fail(description);
 }
 
-async function listen(t, game) {
-  const app = createArcServer({ game });
+async function listen(t, game, transport) {
+  const app = createArcServer({ game, transport });
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
@@ -74,6 +74,83 @@ function aim(a, b) {
 function playerIn(state, id) {
   return state.players.find((player) => player.id === id);
 }
+
+test('AFK clock ignores neutral traffic, tiny wrapped jitter, dead inputs and spawn snaps', async (t) => {
+  let now = 0;
+  const yaw = Math.PI - 0.001;
+  const arena = {
+    boxes: [box(0, -0.5, 0, 30, 1, 30)],
+    spawns: [{ x: 0, y: 0, z: 0, yaw }, { x: 8, y: 0, z: 0, yaw: 1 }],
+    pads: [], navNodes: [],
+  };
+  const game = new Game({ arena });
+  const endpoint = await listen(t, game, { now: () => now });
+  const idle = await connect(t, endpoint);
+  const live = await connect(t, endpoint);
+  const closed = once(idle.socket, 'close');
+  now = 59_999;
+  idle.socket.send(JSON.stringify({ t: 'ping', n: 5 }));
+  for (const jitter of [-0.002, 0.002, -0.002, 0.002, -0.002]) {
+    const seq = idle.send({ yaw: jitter > 0 ? -Math.PI + 0.001 : yaw + jitter });
+    await until(() => idle.player.ack === seq, 'idle jitter commands accepted');
+  }
+  const moving = live.send({ yaw: live.player.yaw, x: 1 });
+  await until(() => live.player.ack === moving, 'other peer still active');
+  const oldLife = idle.player.life;
+  game.damage(game.players.get(idle.id), 100);
+  await until(() => idle.player.respawnAt, 'idle player dead');
+  idle.send({ yaw: 0, x: 1, jump: true, fire: true });
+  await until(() => idle.player.life !== oldLife, 'idle player respawned');
+  const spawn = idle.send({ yaw: idle.player.yaw, pitch: idle.player.pitch });
+  await until(() => idle.player.ack === spawn, 'neutral spawn pose accepted');
+  idle.send({ life: oldLife, x: 1, jump: true, fire: true });
+  const still = idle.send({ yaw: idle.player.yaw, pitch: idle.player.pitch });
+  await until(() => idle.player.ack === still, 'stale command passed by a fresh neutral packet');
+  now = 60_000;
+  const [code, reason] = await closed;
+  assert.deepEqual([code, reason.toString()], [4001, 'Inactive']);
+  const solo = await until(() => live.state.players.length === 3 && !playerIn(live.state, idle.id) && live.state,
+    'expired peer leaves and two solo bots return');
+  assert.equal(solo.players.filter(p => p.bot).length, 2);
+});
+
+test('fresh walking, sustained fire, jump and aim renew the idle deadline', async (t) => {
+  let now = 0;
+  const game = new Game({ bots: 0 });
+  const endpoint = await listen(t, game, { now: () => now });
+  const peer = await connect(t, endpoint);
+  const yaw = peer.player.yaw;
+  for (const activity of [{ x: 1 }, { x: 1 }, { fire: true }, { fire: true }, { jump: true }, { yaw: yaw + 0.025 }]) {
+    now += 59_999;
+    const seq = peer.send({ yaw, ...activity });
+    await until(() => peer.player.ack === seq, 'fresh activity accepted just before deadline');
+  }
+  const closed = once(peer.socket, 'close');
+  now += 60_000;
+  const [code] = await closed;
+  assert.equal(code, 4001);
+});
+
+test('client stops reconnecting on inactivity and explicit rejoin starts a new session', async (t) => {
+  let now = 0;
+  const game = new Game({ bots: 0 });
+  const endpoint = await listen(t, game, { now: () => now });
+  const statuses = [];
+  const client = createNetwork({ url: endpoint, onStatus: status => statuses.push(status) });
+  t.after(() => client.close());
+  const oldId = await until(() => client.sample() && client.id, 'initial session');
+  now = 60_000;
+  await until(() => statuses.includes('inactive'), 'inactivity is terminal');
+  await delay(325);
+  assert.deepEqual(statuses, ['connecting', 'connected', 'inactive']);
+  assert.equal(client.sample(), null);
+  assert.equal(game.players.size, 0);
+  const rejoined = createNetwork({ url: endpoint });
+  t.after(() => rejoined.close());
+  const newId = await until(() => rejoined.sample() && rejoined.id, 'fresh session');
+  assert.notEqual(oldId, newId);
+  assert.ok(rejoined.sample().shots.every(shot => shot.player !== newId));
+});
 
 test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
   const arena = {

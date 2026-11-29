@@ -1,4 +1,5 @@
 import { DT, move } from '../shared/motion.js';
+import { INACTIVE_CLOSE } from '../shared/session.js';
 
 const FRAME_HISTORY = 0.35;
 const INTERPOLATION_DELAY = 0.10;
@@ -117,6 +118,11 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     if (socket !== ws || closed) return;
     socket = undefined;
     reset();
+    if (code === INACTIVE_CLOSE) {
+      closed = true;
+      onStatus?.('inactive');
+      return;
+    }
     const wasFull = full;
     full = code === 1013;
     if (!full || !wasFull) onStatus?.(full ? 'full' : 'disconnected');

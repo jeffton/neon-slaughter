@@ -135,6 +135,17 @@ function enter(pointer = true) {
         }
       },
       onStatus(status) {
+        const sessionStatus = document.querySelector("#session-status");
+        if (status === "inactive") {
+          disconnect();
+          input.rearmGamepad();
+          lastFire = -Infinity;
+          kick = 0;
+          sessionStatus.textContent = "INACTIVE";
+          sessionStatus.hidden = false;
+          return;
+        }
+        if (status === "connecting") sessionStatus.hidden = true;
         if (status !== "connected") {
           input.clear();
           audio.clearPendingShot();

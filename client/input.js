@@ -60,6 +60,7 @@ export function createInput(canvas) {
   });
   return {
     clear,
+    rearmGamepad: gamepad.suspend,
     setAngles(y, p) {
       yaw = y;
       pitch = p;

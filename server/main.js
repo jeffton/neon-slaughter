@@ -55,7 +55,7 @@ async function serve(request, response, root) {
   else createReadStream(file).on('error', (error) => response.destroy(error)).pipe(response);
 }
 
-export function createArcServer({ game = new Game(), dist = DIST } = {}) {
+export function createArcServer({ game = new Game(), dist = DIST, transport } = {}) {
   const root = resolve(dist);
   const server = createServer((request, response) => {
     serve(request, response, root).catch((error) => {
@@ -64,11 +64,11 @@ export function createArcServer({ game = new Game(), dist = DIST } = {}) {
       else response.writeHead(500).end();
     });
   });
-  const transport = attachTransport(server, game);
+  const sockets = attachTransport(server, game, transport);
   return {
     server,
     async close() {
-      await transport.close();
+      await sockets.close();
       if (server.listening) await new Promise((resolve, reject) => {
         server.close((error) => error ? reject(error) : resolve());
       });
