@@ -145,7 +145,6 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     };
     pingTimer = setInterval(() => {
       if (performance.now() - lastStateAt >= SNAPSHOT_TIMEOUT_MS) {
-        disconnect(ws);
         ws.close(4000, 'Snapshot timeout');
       } else ping();
     }, PING_MS);

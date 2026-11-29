@@ -90,8 +90,9 @@ test('AFK clock ignores neutral traffic, tiny wrapped jitter, dead inputs and sp
   const closed = once(idle.socket, 'close');
   now = 59_999;
   idle.socket.send(JSON.stringify({ t: 'ping', n: 5 }));
+  idle.send({ seq: 0, x: 1 });
   for (const jitter of [-0.002, 0.002, -0.002, 0.002, -0.002]) {
-    const seq = idle.send({ yaw: jitter > 0 ? -Math.PI + 0.001 : yaw + jitter });
+    const seq = idle.send({ yaw: jitter > 0 ? -Math.PI + 0.001 : yaw + jitter, x: 0.06, z: -0.05 });
     await until(() => idle.player.ack === seq, 'idle jitter commands accepted');
   }
   const moving = live.send({ yaw: live.player.yaw, x: 1 });
@@ -114,9 +115,13 @@ test('AFK clock ignores neutral traffic, tiny wrapped jitter, dead inputs and sp
   assert.equal(solo.players.filter(p => p.bot).length, 2);
 });
 
-test('fresh walking, sustained fire, jump and aim renew the idle deadline', async (t) => {
+test('fresh blocked walking, sustained fire, jump and aim renew the idle deadline', async (t) => {
   let now = 0;
-  const game = new Game({ bots: 0 });
+  const arena = {
+    boxes: [box(0, -0.5, 0, 30, 1, 30), box(0.82, 1.5, 0, 1, 3, 3)],
+    spawns: [{ x: 0, y: 0, z: 0, yaw: 0 }], pads: [], navNodes: [],
+  };
+  const game = new Game({ bots: 0, arena });
   const endpoint = await listen(t, game, { now: () => now });
   const peer = await connect(t, endpoint);
   const yaw = peer.player.yaw;
@@ -124,6 +129,7 @@ test('fresh walking, sustained fire, jump and aim renew the idle deadline', asyn
     now += 59_999;
     const seq = peer.send({ yaw, ...activity });
     await until(() => peer.player.ack === seq, 'fresh activity accepted just before deadline');
+    if (activity.x) assert.equal(peer.player.x, 0, 'wall blocks displacement');
   }
   const closed = once(peer.socket, 'close');
   now += 60_000;
@@ -150,6 +156,30 @@ test('client stops reconnecting on inactivity and explicit rejoin starts a new s
   const newId = await until(() => rejoined.sample() && rejoined.id, 'fresh session');
   assert.notEqual(oldId, newId);
   assert.ok(rejoined.sample().shots.every(shot => shot.player !== newId));
+});
+
+test('a queued AFK close wins over the snapshot watchdog', (t) => {
+  let watchdog;
+  let ws;
+  let now = 0;
+  class FakeSocket extends EventTarget {
+    constructor() {
+      super();
+      ws = this;
+    }
+    close(code) { this.closing = code; }
+  }
+  t.mock.method(globalThis, 'setInterval', fn => { watchdog = fn; });
+  t.mock.method(performance, 'now', () => now);
+  t.mock.property(globalThis, 'WebSocket', FakeSocket);
+  const statuses = [];
+  const client = createNetwork({ url: 'ws://fixture', onStatus: status => statuses.push(status) });
+  t.after(() => client.close());
+  now = 60_000;
+  watchdog();
+  assert.equal(ws.closing, 4000);
+  ws.dispatchEvent(new CloseEvent('close', { code: 4001 }));
+  assert.deepEqual(statuses, ['connecting', 'inactive']);
 });
 
 test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
@@ -380,7 +410,7 @@ test('bursts coalesce to current controls without dropping jump or fire or retai
   assert.equal(game.event, 1, 'coalesced release does not keep firing after the pulse');
 });
 
-test('canvas distinguishes a tap between fixed steps from a coalesced out-and-back swipe', () => {
+test('input recognizes taps and swipes, and ignores stale keyboard repeats after rejoin', () => {
   const canvas = new EventTarget();
   canvas.setPointerCapture = () => {};
   const stick = new EventTarget();
@@ -388,7 +418,9 @@ test('canvas distinguishes a tap between fixed steps from a coalesced out-and-ba
   const jump = new EventTarget();
   const window = new EventTarget();
   const document = new EventTarget();
-  document.querySelector = selector => selector === '#stick' ? stick : jump;
+  let playing = true;
+  const overlay = { classList: { contains: () => playing } };
+  document.querySelector = selector => selector === '#stick' ? stick : selector === '#overlay' ? overlay : jump;
   const mock = { document, innerWidth: 390, addEventListener: window.addEventListener.bind(window) };
   const original = Object.getOwnPropertyDescriptors(globalThis);
   const event = type => Object.assign(new Event(type), { pointerId: 1, pointerType: 'touch', clientX: 55, clientY: 170 });
@@ -417,6 +449,24 @@ test('canvas distinguishes a tap between fixed steps from a coalesced out-and-ba
     const swipe = input.sample();
     assert.equal(swipe.firePressed, false, 'outbound segment exceeds tap slop despite returning');
     assert.ok(Math.abs(swipe.yaw + 4 * 0.006) < 0.0001, 'right swipe aim follows net displacement');
+
+    const key = (code, repeat = false) => window.dispatchEvent(Object.assign(new Event('keydown'), { code, repeat }));
+    key('KeyW');
+    key('Space');
+    assert.equal(input.sample().z, 1);
+    input.clear();
+    playing = false;
+    key('KeyW', true);
+    key('Space', true);
+    playing = true;
+    key('KeyW', true);
+    key('Space', true);
+    const rejoined = input.sample();
+    assert.deepEqual([rejoined.z, rejoined.jump], [0, false]);
+    key('KeyW');
+    key('Space');
+    const fresh = input.sample();
+    assert.deepEqual([fresh.z, fresh.jump], [1, true]);
   } finally {
     for (const key of Object.keys(mock)) {
       if (original[key]) Object.defineProperty(globalThis, key, original[key]);

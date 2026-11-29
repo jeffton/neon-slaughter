@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { INACTIVE_CLOSE } from '../shared/session.js';
+import { WALK_DEAD_ZONE } from '../shared/motion.js';
 
 const MATCH_SEATS = 64;
 const INPUT_HZ = 60;
@@ -35,11 +36,13 @@ function decode(data, binary) {
         (value.firePressed !== undefined && typeof value.firePressed !== 'boolean')) return null;
     const x = Math.max(-1, Math.min(1, value.x));
     const z = Math.max(-1, Math.min(1, value.z));
-    const scale = Math.max(1, Math.hypot(x, z));
+    const magnitude = Math.hypot(x, z);
+    const scale = Math.max(1, magnitude);
     return {
       t: 'input', seq: value.seq, life: value.life, yaw: value.yaw % (2 * Math.PI),
       pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, value.pitch)),
-      x: x / scale, z: z / scale, jump: value.jump, fire: value.fire, firePressed: value.firePressed === true,
+      x: magnitude > WALK_DEAD_ZONE ? x / scale : 0,
+      z: magnitude > WALK_DEAD_ZONE ? z / scale : 0, jump: value.jump, fire: value.fire, firePressed: value.firePressed === true,
     };
   } catch (error) {
     if (error instanceof SyntaxError) return null;
@@ -108,10 +111,10 @@ export function attachTransport(server, game, { now = () => performance.now() } 
     }
     const id = randomUUID();
     game.join(id);
-    const { life, yaw, pitch } = game.players.get(id);
+    const { life, yaw, pitch, ack } = game.players.get(id);
     const peer = {
       id, life, dead: false, aim: { yaw, pitch }, activeAt: now(),
-      pending: null, seq: -1, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
+      pending: null, seq: ack, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
     };
     peers.set(socket, peer);
     socket.on('ping', (payload) => { peer.controlPong = payload; });

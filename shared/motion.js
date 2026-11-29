@@ -1,6 +1,7 @@
 import { boxes as arenaBoxes } from './arena.js';
 
 export const DT = 1 / 60;
+export const WALK_DEAD_ZONE = 0.14;
 export const PLAYER_RADIUS = 0.32;
 export const PLAYER_HEIGHT = 1.72;
 export const EYE_HEIGHT = 1.55;

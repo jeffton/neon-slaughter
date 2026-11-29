@@ -1,5 +1,6 @@
 import { bindGamepad } from "./gamepad.js";
 import { bindTouch } from "./touch.js";
+import { WALK_DEAD_ZONE } from "../shared/motion.js";
 
 export function createInput(canvas) {
   const gamepad = bindGamepad();
@@ -14,7 +15,7 @@ export function createInput(canvas) {
     tx = 0,
     tz = 0;
   addEventListener("keydown", (e) => {
-    if (!document.querySelector("#overlay").classList.contains("hidden"))
+    if (e.repeat || !document.querySelector("#overlay").classList.contains("hidden"))
       return;
     keys.add(e.code);
     if (e.code === "Space") {
@@ -88,12 +89,13 @@ export function createInput(canvas) {
           (keys.has("KeyW") ? 1 : 0) -
           (keys.has("KeyS") ? 1 : 0) -
           walkY;
-      const n = Math.max(1, Math.hypot(x, z));
+      const magnitude = Math.hypot(x, z);
+      const n = Math.max(1, magnitude);
       const result = {
         yaw,
         pitch,
-        x: x / n,
-        z: z / n,
+        x: magnitude > WALK_DEAD_ZONE ? x / n : 0,
+        z: magnitude > WALK_DEAD_ZONE ? z / n : 0,
         jump: active && (jump || jumpPulse || !!padJump),
         fire: active && (fire || !!padFire),
         firePressed: active && firePulse,
