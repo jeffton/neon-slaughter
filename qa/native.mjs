@@ -347,6 +347,7 @@ try {
   if (process.env.QA_VISUALS) {
     stage = 'native game art, hit perspectives, weapons and audio';
     results.visuals = await runVisuals({ createOrigin, client, capture });
+    assert.deepEqual(results.visuals.duels?.flatMap(duel => duel.issues ?? []) ?? [], [], 'visual combat defects');
   } else if (process.env.QA_ART_ONLY) await runArt();
   else if (process.env.QA_COMBAT_ONLY || process.env.QA_EFFECTS_RANGE) await runCombatMatch();
   else if (process.env.QA_TOUCH_COMBAT_ONLY) await runTouchCombat();

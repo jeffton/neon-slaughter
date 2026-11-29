@@ -98,6 +98,8 @@ export function score(page, kills, deaths) {
 }
 const health = (page, n) => page.waitForFunction(number => Number(document.querySelector('#health').textContent.trim()) === number, n);
 const readAudio = c => c.page.evaluate(() => window.nativeAudioReceipt());
+const hasCue = (events, cue) => events.some(source => source.decoded && source.asset?.includes(`/${cue}-`) &&
+  source.peak > 0.001 && source.context === 'running');
 
 async function viewEvidence({ createOrigin, client, capture }) {
   const origin = await createOrigin(match('stitch', Math.PI, 1));
@@ -190,14 +192,18 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
   }
   const wound = await b.page.evaluate(() => window.nativeWoundReceipt().find(frame => frame.alpha && frame.hp > 0 && frame.hp < 100));
   const shooterWound = await a.page.evaluate(() => window.nativeWoundReceipt().some(frame => frame.alpha));
+  const issues = [];
+  const check = (value, message) => { if (!value) issues.push(`${key}: ${message}`); };
+  const audioBeforeRespawn = await readAudio(a);
   if (process.env.QA_BRUISEWORKS) {
-    assert.ok((await readAudio(a)).some(source => source.decoded && source.asset?.includes('/hit-') &&
-      source.peak > 0.001 && source.context === 'running'), 'shooter starts the isolated nonlethal hit cue');
-    assert.ok(wound, 'victim ink is visible on the actual pre-respawn HUD frame');
-    assert.equal(wound.x > 0.5, turn === 'left', 'ink side tracks attacker as victim looks left and right');
-    assert.equal(wound.centerPeak, 0, 'wound cannot cover reticle region');
-    assert.ok(wound.fraction < 0.28, 'wound stays local even on a pellet volley');
-    assert.equal(shooterWound, false, 'attacker does not get self-wound ink for target damage');
+    check(hasCue(audioBeforeRespawn, 'hit'), 'shooter starts the isolated nonlethal hit cue');
+    check(wound, 'victim ink is visible on the actual pre-respawn HUD frame');
+    if (wound) {
+      check((wound.x > 0.5) === (turn === 'left'), 'ink side tracks attacker as victim looks left and right');
+      check(wound.centerPeak === 0, 'wound cannot cover reticle region');
+      check(wound.fraction < 0.28, 'wound stays local even on a pellet volley');
+    }
+    check(!shooterWound, 'attacker does not get self-wound ink for target damage');
   }
   for (let count = 1; count < 7 && b.player().life === before.life; count++) {
     await sleep(WEAPONS[weapon].cooldown * 1000);
@@ -213,15 +219,14 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
     const firing = [weapon, 'exchange'];
     const cues = { shooter: [...firing, 'kill'], victim: [...firing, 'injury', 'death', 'respawn'] };
     for (const [role, expected] of Object.entries(cues)) for (const cue of expected) {
-      assert.ok(audio[role].some(source => source.decoded && source.asset?.includes(`/${cue}-`) &&
-        source.peak > 0.001 && source.context === 'running'), `${key}: ${role} starts decoded, non-silent ${cue}`);
+      check(hasCue(audio[role], cue), `${role} starts decoded, non-silent ${cue}`);
     }
   }
   await a.context.close();
   await b.context.close();
   return { weapon, turn, mobile, range, initialShot, priorHP: before.hp, injuredHP: injured.hp,
     firstLife: before.life, injuredLife: injured.life, victimYaw: before.yaw, projectiles: a.snapshots.flatMap(s => s.projectiles).length,
-    receivedShotEvents: spread.length, firstBurst: firstBurst.length, flightFrames, wound, shooterWound, audio };
+    receivedShotEvents: spread.length, firstBurst: firstBurst.length, flightFrames, wound, shooterWound, audioBeforeRespawn, audio, issues };
 }
 
 async function poseEvidence({ createOrigin, client, capture }) {
