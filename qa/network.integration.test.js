@@ -201,3 +201,54 @@ test('ordinary input bursts preserve order and pulse edges while obsolete lives 
   assert.ok(received.some(({ receivedTick, tick }) => receivedTick < tick));
   assert.ok(received.at(-1).tick - received[0].tick >= 4);
 });
+
+function attemptSeat(t, endpoint) {
+  const socket = new WebSocket(endpoint);
+  t.after(() => socket.terminate());
+  return new Promise((resolve, reject) => {
+    socket.once('message', (bytes) => {
+      const message = JSON.parse(bytes);
+      resolve({ socket, id: message.id });
+    });
+    socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() }));
+    socket.once('error', reject);
+  });
+}
+
+test('parallel admission admits only 16 and frees seats for waiting and new players', async (t) => {
+  const game = new Game();
+  const join = game.join.bind(game);
+  const joined = [];
+  game.join = (id) => {
+    joined.push(id);
+    join(id);
+  };
+  const endpoint = await listen(t, game);
+  const contenders = await Promise.all(Array.from({ length: 20 }, () => attemptSeat(t, endpoint)));
+  const admitted = contenders.filter(({ id }) => id);
+  const refused = contenders.filter(({ code }) => code);
+  assert.equal(admitted.length, 16);
+  assert.equal(refused.length, 4);
+  assert.ok(refused.every(({ code, reason }) => code === 1013 && reason === 'Arena full'));
+  assert.deepEqual(new Set(joined), new Set(admitted.map(({ id }) => id)));
+  assert.equal(game.players.size, 16);
+  assert.equal(game.brains.size, 0);
+
+  const statuses = [];
+  const waiting = createNetwork({ url: endpoint, onStatus: (status) => statuses.push(status) });
+  t.after(() => waiting.close());
+  await until(() => statuses.at(-1) === 'full', 'browser receives explicit full status');
+  assert.equal(waiting.id, null);
+  assert.equal(joined.length, 16);
+
+  const departures = admitted.slice(0, 5);
+  for (const { socket } of departures) socket.close();
+  await until(() => departures.every(({ id }) => !game.players.has(id)), 'left seats are removed');
+  const arrivals = await Promise.all(Array.from({ length: 4 }, () => attemptSeat(t, endpoint)));
+  assert.ok(arrivals.every(({ id }) => id));
+  await until(() => waiting.sample(), 'browser automatically claims the remaining free seat');
+  assert.deepEqual(statuses, ['connecting', 'full', 'connected']);
+  assert.equal(waiting.sample().players.length, 16);
+  assert.equal(game.players.size, 16);
+  assert.equal(joined.length, 21);
+});

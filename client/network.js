@@ -6,6 +6,8 @@ const CORRECTION_DECAY_MS = 65;
 const PING_MS = 1000;
 const MAX_UNACKNOWLEDGED = Math.ceil(PING_MS / (DT * 1000));
 const MAX_RECONNECT_MS = 3000;
+const FULL_RETRY_MS = 3000;
+const FULL_RETRY_JITTER_MS = 750;
 const SNAPSHOT_TIMEOUT_MS = 5000;
 
 function mix(a, b, alpha) {
@@ -29,6 +31,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   let reconnect;
   let pingTimer;
   let closed = false;
+  let full = false;
   let retry = 250;
   let seq = 0;
   let pingSeq = 0;
@@ -91,25 +94,29 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     frames.push({ state, offset: state.time - now / 1000 });
     while (frames.length > 2 && frames[1].state.time < state.time - FRAME_HISTORY) frames.shift();
     if (first) {
+      full = false;
       retry = 250;
       onStatus?.('connected');
     }
     onState?.(state);
   }
 
-  function disconnect(ws) {
+  function disconnect(ws, code) {
     if (socket !== ws || closed) return;
     socket = undefined;
     reset();
-    onStatus?.('disconnected');
+    const wasFull = full;
+    full = code === 1013;
+    if (!full || !wasFull) onStatus?.(full ? 'full' : 'disconnected');
     if (closed) return;
-    reconnect = setTimeout(connect, retry);
-    retry = Math.min(MAX_RECONNECT_MS, retry * 2);
+    const delay = full ? FULL_RETRY_MS + (2 * Math.random() - 1) * FULL_RETRY_JITTER_MS : retry;
+    reconnect = setTimeout(connect, delay);
+    if (!full) retry = Math.min(MAX_RECONNECT_MS, retry * 2);
   }
 
   function connect() {
     if (closed) return;
-    onStatus?.('connecting');
+    if (!full) onStatus?.('connecting');
     if (closed) return;
     const ws = socket = new WebSocket(endpoint);
     let lastStateAt = performance.now();
@@ -139,7 +146,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         latency = Math.round(latency === null ? rtt : mix(latency, rtt, 0.25));
       }
     });
-    ws.addEventListener('close', () => disconnect(ws));
+    ws.addEventListener('close', ({ code }) => disconnect(ws, code));
   }
 
   function sample() {

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 
+const MATCH_SEATS = 16;
 const INPUT_HZ = 60;
 const BUFFER_SECONDS = 0.25;
 const COMMAND_BUFFER = Math.ceil(INPUT_HZ * BUFFER_SECONDS);
@@ -79,6 +80,11 @@ export function attachTransport(server, game) {
 
   server.on('upgrade', upgrade);
   wss.on('connection', (socket) => {
+    socket.on('error', () => socket.terminate());
+    if (peers.size >= MATCH_SEATS) {
+      socket.close(1013, 'Arena full');
+      return;
+    }
     const id = randomUUID();
     game.join(id);
     const peer = {
@@ -92,7 +98,6 @@ export function attachTransport(server, game) {
       game.setLatency(peer.id, peer.seenPong - peer.challenge.at);
       peer.challenge = undefined;
     });
-    socket.on('error', () => socket.terminate());
     socket.on('close', () => {
       peers.delete(socket);
       game.leave(id);
@@ -183,7 +188,7 @@ export function attachTransport(server, game) {
       clearInterval(timer);
       clearInterval(heartbeat);
       server.off('upgrade', upgrade);
-      for (const socket of peers.keys()) socket.terminate();
+      for (const socket of wss.clients) socket.terminate();
       return new Promise((resolve) => wss.close(resolve));
     },
   };
