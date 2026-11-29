@@ -7,7 +7,7 @@ import {
   updateViewGun,
 } from "./art.js";
 import { createNetwork } from "./network.js";
-import { prepareAvatars } from "./rigs.js";
+import { disposeAvatar, prepareAvatars } from "./rigs.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
@@ -89,7 +89,7 @@ function disconnect() {
   document.exitPointerLock?.();
   overlay.classList.remove("hidden");
   document.querySelector("#start").textContent = "PLAY";
-  for (const obj of avatars.values()) scene.remove(obj);
+  for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
   lastLife = lastDeaths = authoritativeLife = undefined;
   seen.clear();
@@ -114,7 +114,7 @@ function enter(pointer = true) {
           previousPlayers = [];
           seen.clear();
           remoteShots.clear();
-          for (const obj of avatars.values()) scene.remove(obj);
+          for (const obj of avatars.values()) disposeAvatar(obj);
           avatars.clear();
           lastLife = lastDeaths = authoritativeLife = undefined;
           document.querySelector("#health").textContent = "—";
@@ -236,7 +236,7 @@ function frame(now) {
     }
     for (const [id, obj] of avatars)
       if (!ids.has(id)) {
-        scene.remove(obj);
+        disposeAvatar(obj);
         avatars.delete(id);
         remoteShots.delete(id);
       }
