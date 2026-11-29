@@ -25,7 +25,7 @@ function reportError(error) {
 export function createAudio() {
   const clips = new Map();
   const voices = new Set();
-  let ctx, master, ambience;
+  let ctx, master, ambience, pendingShot;
   let wanted = false;
   let muted = false;
 
@@ -85,6 +85,10 @@ export function createAudio() {
         master.connect(compressor).connect(ctx.destination);
       }
       await ctx.resume();
+      const shot = pendingShot;
+      pendingShot = undefined;
+      if (shot && performance.now() - shot.at < clips.get(shot.weapon).duration * 1000)
+        play(shot.weapon);
       await bed;
       if (!ambience && !muted && !document.hidden) ambience = play("exchange", undefined, 0, true);
     } catch (error) {
@@ -93,6 +97,7 @@ export function createAudio() {
   }
 
   function pause() {
+    pendingShot = undefined;
     if (!ctx) return;
     for (const voice of voices) voice.stop();
     voices.clear();
@@ -123,7 +128,14 @@ export function createAudio() {
       else activate();
       return muted;
     },
-    shot(weapon, spatial) { play(weapon, spatial); },
+    shot(weapon, spatial) {
+      if (!spatial && ctx && ctx.state !== "running" && wanted && !muted && !document.hidden && clips.has(weapon)) {
+        pendingShot = { weapon, at: performance.now() };
+      } else {
+        if (!spatial) pendingShot = undefined;
+        play(weapon, spatial);
+      }
+    },
     hit(kill) { play(kill ? "kill" : "hit"); },
     injury() { play("injury"); },
     death() { play("death"); },
