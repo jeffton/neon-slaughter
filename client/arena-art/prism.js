@@ -11,9 +11,10 @@ function refractor({ box, piece }, { accent, secondary }) {
   piece('shard', accent, .76, y + .44, -.48, 1.79, 3.37, 1.67, .27, 0, -.27, true);
   for (let i = 0; i < 4; i++) {
     const angle = Math.PI * i / 2;
-    const color = i % 2 ? secondary : accent;
+    const color = i % 2 ? 0xe49eff : accent;
     piece('arc', graphite, 0, y + .21, 0, 4.42, 4.42, 5.6, 1.36, angle, .06);
     piece('arc', color, 0, y - .06, 0, 4.60, 4.60, 2.6, 1.36, angle, .06, true);
+    if (i % 2) piece('shard', secondary, Math.sin(angle) * 3.3, y - .21, .5, .18, .40, .18, 0, .3, .19, true);
   }
   piece('tube', graphite, 0, 10.16, 0, .33, 1.8, .33);
   for (const s of [-1, 1]) {

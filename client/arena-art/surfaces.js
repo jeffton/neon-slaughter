@@ -53,6 +53,12 @@ export function finishMaterial({ accent, secondary }, prism) {
       float pool = exp(-bank*.28) * exp(-abs(p.y-2.7)*.20);
       float cove = exp(-abs(abs(p.z)-15.5)*.36) * exp(-abs(p.y-4.8)*.36);
       vec3 wash = shade * paper * (1. - paperGrain) + (pool*.052+cove*.074) * mix(strongLight, coolLight, split);
+      if (!prismatic) {
+        vec3 source = (p - vec3(0., 6.4, -15.5)) * vec3(.13, .44, .11);
+        float corona = exp(-dot(source, source));
+        float inner = grade(corona, .54);
+        wash += (.11 * corona + .058 * inner) * strongLight;
+      }
       if (!floorPanel) {
         vec2 uv = min(paperUV, 1. - paperUV);
         vec2 pixels = uv / max(fwidth(paperUV), vec2(.0001));
