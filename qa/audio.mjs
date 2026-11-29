@@ -14,7 +14,7 @@ const baseline = process.env.QA_EXPECT_BASELINE === '1';
 const runChromium = process.env.AUDIO_CHROMIUM !== '0';
 const webKitDriver = process.env.AUDIO_WEBKIT_WEBDRIVER;
 assert.ok(runChromium || webKitDriver, 'enable at least one audio QA browser');
-const viewport = { width: 560, height: 420 };
+const viewport = { width: 360, height: 420 };
 const invoke = (method, ...args) => window.audioQA[method](...args);
 
 async function chromiumRun(origin) {
@@ -27,6 +27,7 @@ async function chromiumRun(origin) {
       eval: (method, ...args) => page.evaluate(([method, ...args]) => window.audioQA[method](...args), [method, ...args]),
       tap: (x, y) => page.touchscreen.tap(x, y),
       key: value => page.keyboard.press(value),
+      reload: () => page.reload({ waitUntil: 'domcontentloaded' }),
       pointer: () => 'touch',
     });
   } finally { await browser.close(); }
@@ -40,7 +41,9 @@ async function webKitRun(address, origin) {
     if (!response.ok) throw new Error(`${method} ${path}: ${JSON.stringify(value)}`);
     return value;
   }
-  const { sessionId, capabilities } = await request('POST', '/session', { capabilities: { alwaysMatch: {} } });
+  const wpe = process.env.AUDIO_WPE_BIN;
+  const alwaysMatch = wpe ? { 'wpe:browserOptions': { binary: wpe, args: ['--automation', '--headless'] } } : {};
+  const { sessionId, capabilities } = await request('POST', '/session', { capabilities: { alwaysMatch } });
   const session = `/session/${sessionId}`;
   const execute = (script, args = []) => request('POST', `${session}/execute/sync`, { script, args });
   const actions = source => request('POST', `${session}/actions`, { actions: [source] });
@@ -53,24 +56,18 @@ async function webKitRun(address, origin) {
   try {
     await request('POST', `${session}/window/rect`, { ...viewport, width: 600, height: 520 });
     await request('POST', `${session}/url`, { url: origin });
-    let pointer = 'touch';
-    try {
-      // Probe the menu background so fallback selection cannot enter the match.
-      await tap(pointer, 15, 15);
-      const state = await execute(`return (${invoke})('read');`);
-      assert.ok(state.events.some(([type, kind]) => type === 'pointerup' && kind === 'touch'), 'driver did not deliver a trusted touch');
-    } catch (error) {
-      console.log(`WebKitGTK W3C touch unavailable: ${error.message}; using trusted mouse.`);
-      await request('DELETE', `${session}/actions`);
-      pointer = 'mouse';
-    }
-    await check(`WebKitGTK ${capabilities.browserVersion}`, {
+    const pointer = wpe || process.env.AUDIO_WEBKIT_TOUCH === '1' ? 'touch' : 'mouse';
+    await check(`${capabilities.browserName} ${capabilities.browserVersion} (${pointer})`, {
       eval: async (method, ...args) => method === 'interrupt'
         ? request('POST', `${session}/execute/async`, { script: 'const done = arguments[arguments.length - 1]; window.audioQA.interrupt(...Array.from(arguments).slice(0, -1)).then(done, error => done(String(error)));', args })
         : execute(`return (${invoke})(...arguments);`, [method, ...args]),
       tap: (x, y) => tap(pointer, x, y),
       fire: (x, y) => pointer === 'touch' ? tap(pointer, x, y) : xClick(),
-      key: value => actions({ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] }),
+      key: key => {
+        const value = key === 'Escape' ? '\uE00C' : key;
+        return actions({ type: 'key', id: 'keyboard', actions: [{ type: 'keyDown', value }, { type: 'keyUp', value }] });
+      },
+      reload: () => request('POST', `${session}/refresh`, {}),
       pointer: () => pointer,
     });
   } finally { await request('DELETE', session); }
@@ -103,20 +100,31 @@ async function check(name, browser) {
     assert.deepEqual(state.errors, []);
     return fn(state) && state;
   }, 20_000);
-  const play = await wait('game loads', value => value.play && value.playButton);
-  await browser.tap(...play.playButton);
-  await wait('joined match and real AudioWorklet receives ambience', state => state.health === '100' &&
-    state.playing && game.players.size === 1 && state.state === 'running' &&
-    state.rendered.length > 30 && peak(state.rendered) > 0.002).catch(async error => {
-    const state = await read();
-    throw new Error(`${error.message}: ${JSON.stringify({ state: state.state, health: state.health,
-      playing: state.playing, hidden: state.hidden, events: state.events, time: state.time, resumes: state.resumes,
-      samples: state.rendered.length, samplePeak: peak(state.rendered), voices: state.voices, errors: state.errors })}`);
-  });
-  const previous = await read();
-  assert.ok(previous.events.slice(play.events.length).some(([kind, type]) => kind === 'pointerup' && type === browser.pointer()),
-    'trusted Play gesture');
-  const fire = () => (browser.fire ?? browser.tap)(...previous.aim);
+  async function play({ signal = true, initialM = false } = {}) {
+    const menu = await wait('game loads', value => value.play && value.playButton && !value.playing);
+    if (initialM) {
+      await browser.key('m');
+      const beforePlay = await read();
+      assert.ok(beforePlay.events.slice(menu.events.length).some(([kind, key]) => kind === 'keydown' && key === 'KeyM'),
+        'trusted M reached title');
+      assert.equal(beforePlay.state ?? null, null, 'title M does not start a context');
+    }
+    await browser.tap(...menu.playButton);
+    const joined = await wait('joined match and audio matches expected state', state => state.health === '100' &&
+      state.playing && game.players.size === 1 && (signal
+        ? state.state === 'running' && state.rendered.length > 30 && peak(state.rendered) > 0.002
+        : state.state === 'suspended')).catch(async error => {
+      const state = await read();
+      throw new Error(`${error.message}: ${JSON.stringify({ state: state.state, health: state.health,
+        playing: state.playing, hidden: state.hidden, events: state.events, time: state.time, resumes: state.resumes,
+        samples: state.rendered.length, samplePeak: peak(state.rendered), voices: state.voices, errors: state.errors })}`);
+    });
+    assert.ok(joined.events.slice(menu.events.length).some(([kind, type]) => kind === 'pointerup' && type === browser.pointer()),
+      'trusted Play gesture');
+    return joined.aim;
+  }
+  const aim = await play({ initialM: !baseline });
+  const fire = () => (browser.fire ?? browser.tap)(...aim);
   async function audible(label) {
     const before = await read();
     const serverBefore = game.shotCount;
@@ -150,14 +158,15 @@ async function check(name, browser) {
     await sleep(320);
     const after = await read();
     assert.equal(shots(after).length, shots(before).length, `${label}: no shot source`);
-    assert.ok(peak(after.rendered.slice(before.rendered.length)) < 0.001, `${label}: no new audible PCM`);
+    assert.equal(after.state, 'suspended', label);
+    assert.equal(after.time, before.time, `${label}: real audio clock remains frozen`);
+    assert.ok(peak(after.rendered.filter(frame => frame.at >= before.time)) < 0.001, `${label}: no audible PCM at or after suspension`);
     if (!baseline) {
-      assert.equal(after.state, 'suspended', label);
       if (after.audioSession && label !== 'external interruption') assert.equal(after.audioSession, 'auto');
     }
   }
 
-  await audible('initial shot');
+  await audible('Play starts audio; first shot audible');
   assert.equal(await browser.eval('interrupt', baseline ? 0 : 300), null, 'real context suspension succeeded');
   await silent('external interruption', async () => {});
   if (baseline) {
@@ -170,15 +179,18 @@ async function check(name, browser) {
   }
   const resumeTimes = await audible('first shot after interruption and 300 ms simulated wake');
   assert.ok(resumeTimes.some(ms => ms >= 300), 'simulated wake actually delayed resume');
+  async function mutedShot(label) {
+    const before = game.shotCount;
+    await silent(label, async () => {
+      await fire();
+      await until('server accepted muted shot', () => game.shotCount > before);
+    });
+  }
   await browser.key('m');
-  await wait('muted context suspends', state => state.muted === 'true' && state.state === 'suspended');
-  const beforeMuteFire = game.shotCount;
-  await silent('muted shot', async () => {
-    await fire();
-    await until('server accepted muted shot', () => game.shotCount > beforeMuteFire);
-  });
+  await wait('M suspends active audio', state => state.state === 'suspended');
+  await mutedShot('muted shot');
   await browser.key('m');
-  await wait('unmute activates audio', state => state.muted === 'false' && state.state === 'running');
+  await wait('second M resumes active audio', state => state.state === 'running');
   await audible('unmuted shot');
   await browser.eval('visibility', true);
   await wait('background suspends context', state => state.state === 'suspended');
@@ -187,7 +199,19 @@ async function check(name, browser) {
   await browser.eval('visibility', false);
   await wait('foreground resume without an activation is blocked', state => state.blocked > 0 && state.state === 'suspended');
   await audible('first foreground shot after gesture-required resume');
-  console.log(`${name}: trusted ${browser.pointer()}, mute/unmute and background/foreground passed`);
+  await browser.key('m');
+  await wait('muted before exit', state => state.state === 'suspended');
+  await browser.key('Escape');
+  const menu = await wait('returned to the start or resume menu', state => !state.playing);
+  await browser.key('m');
+  assert.ok((await read()).events.slice(menu.events.length).some(([kind, key]) => kind === 'keydown' && key === 'KeyM'),
+    'trusted M reached return-to-menu screen');
+  await play({ signal: false });
+  await mutedShot('menu M did not unmute this page');
+  await browser.reload();
+  await play();
+  await audible('fresh page plays audio after reload from mute');
+  console.log(`${name}: trusted ${browser.pointer()}, active-only M, fresh page default audio and background/foreground passed`);
 }
 
 const source = resolve(process.env.QA_DIST ?? 'dist');

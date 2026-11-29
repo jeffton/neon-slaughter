@@ -72,11 +72,14 @@ async function checkTouchLayout(context, viewport, insets, engine) {
     };
     const fullBleed = { x: 0, y: 0, ...viewport };
     assert.deepEqual(await bounds('#overlay'), fullBleed);
-    await inside('#mute');
     await inside('.invert-option');
     await inside('#start');
-    await page.locator('#mute').tap();
-    assert.equal(await page.locator('#mute').getAttribute('aria-pressed'), 'true');
+    const inverted = page.locator('#invert-y');
+    const before = await inverted.isChecked();
+    await page.locator('.invert-option').tap();
+    assert.equal(await inverted.isChecked(), !before);
+    await page.locator('.invert-option').tap();
+    assert.equal(await inverted.isChecked(), before);
     await page.locator('#start').tap();
     await page.locator('#overlay.hidden').waitFor({ state: 'hidden' });
     await inside('#score');

@@ -32,9 +32,9 @@ xvfb-run -a sh -c '
 '
 ```
 
-Set `AUDIO_CHROMIUM=0` for WebKitGTK alone. The harness tries WebKitGTK W3C touch; if the driver does not produce trusted touch events, it uses trusted WebDriver mouse actions for Play and XTest clicks for pointer-locked fire (Python 3, libX11 and libXtst). Chromium uses native touchscreen actions. `QA_EXPECT_BASELINE=1` asserts the original interruption bug against a build of `e144e79`.
+Set `AUDIO_CHROMIUM=0` to run only WebKit. WebKitGTK defaults to trusted WebDriver mouse actions for Play and XTest clicks for pointer-locked fire (Python 3, libX11 and libXtst). `AUDIO_WEBKIT_TOUCH=1` requires trusted W3C touch. For headless WPE, start `WPEWebDriver` instead and set `AUDIO_WPE_BIN=/usr/lib/wpe-webkit-2.0/MiniBrowser`; this runs W3C touch without X11. Chromium uses native touchscreen actions. `QA_EXPECT_BASELINE=1` asserts the original interruption bug against a build of `e144e79`.
 
-A silent AudioWorklet tap samples realtime PCM from the final compressor; the original output is still connected to the real AudioContext destination. The harness verifies that the local shot is distinguishable from the ambient bed and the match server accepted it. It drives the actual production visibility handler with a simulated visibility event, and interrupts the real AudioContext with a simulated gesture-required resume policy and a 300 ms wake delay. The first accepted fire gesture must render exactly one shot, including after the delay. It does not exercise iPad hardware, the iOS silent switch, audio routing, or speakers.
+A silent AudioWorklet tap samples realtime PCM from the final compressor; the original output is still connected to the real AudioContext destination. The harness verifies that the local shot is distinguishable from the ambient bed and the match server accepted it. It drives the actual production visibility handler with a simulated visibility event, and interrupts the real AudioContext with a simulated gesture-required resume policy and a 300 ms wake delay. The first accepted fire gesture must render exactly one shot, including after the delay. The test also checks that M only acts during gameplay and muting does not survive a page reload. It does not exercise iPad hardware, the iOS silent switch, audio routing, or speakers.
 
 ## Input and transport
 

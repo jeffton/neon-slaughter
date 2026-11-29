@@ -39,10 +39,10 @@ export async function checkWebKit(driver, app) {
     const dragEvents = dragged.events.slice(held.events.length);
     assert.ok(dragEvents.some(event => event.name === 'pointerdown' && event.pointer === type));
     assert.ok(!dragEvents.some(event => event.name === 'selectstart'));
-    await tap(type, menu.mute);
-    assert.equal((await read()).muted, 'true');
-    await tap(type, menu.mute);
-    assert.equal((await read()).muted, 'false');
+    await tap(type, menu.invert);
+    assert.equal((await read()).inverted, !menu.inverted);
+    await tap(type, menu.invert);
+    assert.equal((await read()).inverted, menu.inverted);
     const prePlay = await read();
     await tap(type, menu.start);
     await until('trusted WebKit Play joins local match', () => app.game.players.size === 1);
@@ -50,6 +50,6 @@ export async function checkWebKit(driver, app) {
     assert.ok(final.events.slice(prePlay.events.length).some(event => event.name === 'pointerup' && event.pointer === type && event.target === 'start'));
     assert.equal(final.scale, 1);
     assert.ok(final.scales.slice(menu.scales.length).every(scale => scale === 1));
-    console.log(`WebKitGTK ${capabilities.browserVersion}: native ${type} selection and menu checks passed; synthetic gesturestart/gesturechange canceled with touch capability emulated on non-touch hosts. Callout CSS support: ${menu.iOSQuery}.`);
+    console.log(`${capabilities.browserName} ${capabilities.browserVersion}: native ${type} selection, Invert Y and Play passed; synthetic gesturestart/gesturechange canceled with touch capability emulated on non-touch hosts. Callout CSS support: ${menu.iOSQuery}.`);
   } finally { await request('DELETE', session); }
 }

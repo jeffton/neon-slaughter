@@ -17,7 +17,7 @@
   for (const type of ['pointerup', 'keydown', 'click']) {
     addEventListener(type, event => {
       if (!event.isTrusted) return;
-      events.push([type, event.pointerType ?? null]);
+      events.push([type, event.pointerType ?? event.code ?? null]);
       gesture = true;
       setTimeout(() => { gesture = false; }, 0);
     }, true);
@@ -58,12 +58,11 @@
   };
   window.audioQA = {
     read: () => ({ state: ctx?.state, time: ctx?.currentTime, events, rendered, voices, blocked, errors, resumes,
-      play: !document.querySelector('#start')?.disabled && document.querySelector('#start')?.textContent === 'PLAY',
+      play: !document.querySelector('#start')?.disabled && ['PLAY', 'RESUME'].includes(document.querySelector('#start')?.textContent),
       playButton: center('#start'), aim: [Math.floor(innerWidth * 0.65), Math.floor(innerHeight * 0.47)],
       health: document.querySelector('#health')?.textContent,
       playing: document.querySelector('#overlay')?.classList.contains('hidden'), hidden,
-      audioSession: navigator.audioSession?.type,
-      muted: document.querySelector('#mute')?.getAttribute('aria-pressed') }),
+      audioSession: navigator.audioSession?.type }),
     async interrupt(delay = 0) {
       await ctx.suspend();
       gate = true;

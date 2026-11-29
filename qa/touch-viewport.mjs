@@ -80,9 +80,9 @@ async function chromiumChecks({ url, game }) {
       assert.equal(held.selected, '', 'long press leaves text unselected');
       assert.ok(held.events.slice(after.events.length).some(e => e.name === 'pointerdown' && e.pointer === 'touch' && e.target === 'EM'));
       assert.ok(!held.events.slice(after.events.length).some(e => e.name === 'selectstart'));
-      for (const muted of ['true', 'false']) {
-        await press(menu.mute);
-        assert.equal(await page.locator('#mute').getAttribute('aria-pressed'), muted, 'native menu tap remains usable');
+      for (const inverted of [!menu.inverted, menu.inverted]) {
+        await press(menu.invert);
+        assert.equal((await read()).inverted, inverted, 'native menu tap toggles Invert Y');
       }
       await press(menu.start);
       await until('touch Play joined authoritative game', () => client.player()?.grounded && client.player()?.ack > 4);
@@ -136,7 +136,7 @@ async function chromiumChecks({ url, game }) {
     assert.ok(final.scales.slice(menu.scales.length).every(scale => scale === 1),
       'viewport resize events after page load never expose transient zoom');
     assert.deepEqual(client.errors, []);
-    console.log(`Chromium ${browser.version()}: trusted two-finger pinches preserved scale 1 in menu and arena; long press selected nothing; mute and Play remained tappable; rapid taps ${Math.round(interval)} ms apart registered two fire intents and ${afterPair - shotStart} authoritative shot(s), then one after cooldown; simultaneous native stick+jump passed.`);
+    console.log(`Chromium ${browser.version()}: trusted two-finger pinches preserved scale 1 in menu and arena; long press selected nothing; Invert Y and Play remained tappable; rapid taps ${Math.round(interval)} ms apart registered two fire intents and ${afterPair - shotStart} authoritative shot(s), then one after cooldown; simultaneous native stick+jump passed.`);
   } finally { await browser.close(); }
 }
 

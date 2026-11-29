@@ -21,15 +21,16 @@ export function observeViewport() {
         const css = getComputedStyle(document.querySelector(selector));
         return [css.touchAction, css.userSelect || css.webkitUserSelect, css.getPropertyValue('-webkit-touch-callout')];
       };
-      const selectors = ['html', 'body', '.intro h1', '.intro h1 em', '#mute', '#start', 'canvas', '#stick', '#stick i', '#jump', '#score strong'];
+      const selectors = ['html', 'body', '.intro h1', '.intro h1 em', '.invert-option', '#invert-y', '#start',
+        'canvas', '#stick', '#stick i', '#jump', '#score strong'];
       return {
         touchPoints: navigator.maxTouchPoints,
         iOSQuery: CSS.supports('-webkit-touch-callout', 'none'),
         meta: document.querySelector('meta[name=viewport]').content,
         css: Object.fromEntries(selectors.map(selector => [selector, probe(selector)])),
         scale: visualViewport.scale, selected: getSelection().toString(), events, scales,
-        muted: document.querySelector('#mute').getAttribute('aria-pressed'),
-        mute: center('#mute'), title: center('.intro h1 em'), start: center('#start'), stick: center('#stick'), jump: center('#jump'),
+        inverted: document.querySelector('#invert-y').checked,
+        invert: center('.invert-option'), title: center('.intro h1 em'), start: center('#start'), stick: center('#stick'), jump: center('#jump'),
       };
     },
     gestures() {
