@@ -2,13 +2,10 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 
-const MATCH_SEATS = 16;
+const MATCH_SEATS = 64;
 const INPUT_HZ = 60;
 const BUFFER_SECONDS = 0.25;
-const COMMAND_BUFFER = Math.ceil(INPUT_HZ * BUFFER_SECONDS);
-const PACKETS_PER_SECOND = INPUT_HZ * 2;
 const SNAPSHOT_EVERY = 2;
-const JITTER_TICKS = 6;
 const PING_MS = 2000;
 const HEARTBEAT_MS = 15_000;
 const MAX_PACKET_BYTES = 512;
@@ -88,8 +85,7 @@ export function attachTransport(server, game) {
     const id = randomUUID();
     game.join(id);
     const peer = {
-      id, queue: [], seq: -1, credits: COMMAND_BUFFER, updated: performance.now(),
-      seenPong: performance.now(), queuedTicks: 0, fire: false,
+      id, pending: null, seq: -1, seenPong: performance.now(), fire: false,
     };
     peers.set(socket, peer);
     socket.on('pong', (token) => {
@@ -104,14 +100,6 @@ export function attachTransport(server, game) {
     });
     socket.on('message', (data, binary) => {
       if (socket.readyState !== WebSocket.OPEN) return;
-      const now = performance.now();
-      peer.credits = Math.min(COMMAND_BUFFER, peer.credits + (now - peer.updated) / 1000 * PACKETS_PER_SECOND);
-      peer.updated = now;
-      if (peer.credits < 1) {
-        socket.close(1008, 'Packet rate exceeded');
-        return;
-      }
-      peer.credits -= 1;
       const command = decode(data, binary);
       if (!command) {
         socket.close(1008, 'Invalid game packet');
@@ -122,30 +110,21 @@ export function attachTransport(server, game) {
       } else if (command.seq > peer.seq && command.life === peer.life) {
         peer.seq = command.seq;
         command.receivedTick = game.tick;
-        command.firePressed = command.fire && (command.firePressed || !peer.fire);
+        command.firePressed ||= (command.fire && !peer.fire) || (peer.pending?.firePressed ?? false);
+        command.jump ||= peer.pending?.jump ?? false;
         peer.fire = command.fire;
-        if (peer.queue.length === COMMAND_BUFFER) {
-          const dropped = peer.queue.shift();
-          peer.queue[0].jump ||= dropped.jump;
-          peer.queue[0].firePressed ||= dropped.firePressed;
-        }
-        peer.queue.push(command);
+        peer.pending = command;
       }
     });
     socket.send(JSON.stringify({ t: 'hello', id }));
     ping(socket, peer);
   });
 
-  function tick(catchup) {
+  function tick() {
     for (const peer of peers.values()) {
-      const queue = peer.queue;
-      const debt = queue.length - catchup;
-      peer.queuedTicks = debt > 1 ? peer.queuedTicks + 1 : 0;
-      if (!queue.length) continue;
-      const overdue = peer.queuedTicks >= JITTER_TICKS ? queue.splice(0, debt - 1) : [];
-      const command = queue.shift();
-      command.jump ||= overdue.some((item) => item.jump);
-      command.fire ||= command.firePressed || overdue.some((item) => item.firePressed);
+      const command = peer.pending;
+      if (!command) continue;
+      peer.pending = null;
       game.input(peer.id, command, command.receivedTick);
     }
     const state = game.step();
@@ -153,8 +132,7 @@ export function attachTransport(server, game) {
     for (const peer of peers.values()) {
       const life = lives.get(peer.id);
       if (life !== peer.life) {
-        peer.queue.length = 0;
-        peer.queuedTicks = 0;
+        peer.pending = null;
         peer.fire = false;
         peer.life = life;
       }
@@ -171,9 +149,8 @@ export function attachTransport(server, game) {
     accumulator = Math.min(1000 * BUFFER_SECONDS, accumulator + now - previous);
     previous = now;
     while (accumulator >= interval) {
-      const catchup = Math.floor(accumulator / interval);
       accumulator -= interval;
-      tick(catchup);
+      tick();
     }
   }, interval / 2);
   const heartbeat = setInterval(() => {

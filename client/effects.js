@@ -106,9 +106,11 @@ export function createEffects(scene) {
         [Math.abs(hit.y - bounds.min.y), [0, -1, 0]],
         [Math.abs(hit.y - bounds.max.y), [0, 1, 0]],
       ].sort((a, c) => a[0] - c[0]);
-      if (faces[0][1][1] !== 0) continue;
       nearest = distance;
-      wallHit = { hit, normal: new THREE.Vector3(...faces[0][1]) };
+      wallHit =
+        faces[0][1][1] !== 0
+          ? null
+          : { hit, bounds, normal: new THREE.Vector3(...faces[0][1]) };
     }
     if (wallHit) {
       const tangent = new THREE.Vector3().crossVectors(
@@ -121,37 +123,56 @@ export function createEffects(scene) {
           .addScaledVector(wallHit.normal, 0.012)
           .addScaledVector(tangent, (Math.random() - 0.5) * 0.4);
         point.y += (Math.random() - 0.5) * 0.35;
+        const size = 0.09 + Math.random() * 0.16;
+        const bounds = wallHit.bounds;
+        if (
+          point.y - size < bounds.min.y ||
+          point.y + size > bounds.max.y ||
+          (wallHit.normal.x
+            ? point.z - size < bounds.min.z || point.z + size > bounds.max.z
+            : point.x - size < bounds.min.x || point.x + size > bounds.max.x)
+        )
+          continue;
         stains.push({
           x: point.x,
           y: point.y,
           z: point.z,
           normal: wallHit.normal,
-          size: 0.09 + Math.random() * 0.16,
+          size,
           angle: Math.random() * Math.PI,
           life: 3,
         });
       }
     }
     // Find the first arena surface beneath the impact; elevated decks count too.
-    let floor = -Infinity;
-    for (const b of boxes)
+    let floor = null;
+    for (const box of boxes)
       if (
-        Math.abs(s.endX - b.x) <= b.w / 2 &&
-        Math.abs(s.endZ - b.z) <= b.d / 2 &&
-        b.y + b.h / 2 <= s.endY
+        Math.abs(s.endX - box.x) <= box.w / 2 &&
+        Math.abs(s.endZ - box.z) <= box.d / 2 &&
+        box.y + box.h / 2 <= s.endY &&
+        (!floor || box.y + box.h / 2 > floor.y + floor.h / 2)
       )
-        floor = Math.max(floor, b.y + b.h / 2);
-    if (Number.isFinite(floor) && s.endY - floor < 4) {
-      for (let i = 0; i < (s.kill ? 5 : 2); i++)
+        floor = box;
+    if (floor && s.endY - (floor.y + floor.h / 2) < 4) {
+      for (let i = 0; i < (s.kill ? 5 : 2); i++) {
+        const x = s.endX + (Math.random() - 0.5) * 0.55,
+          z = s.endZ + (Math.random() - 0.5) * 0.55,
+          size = 0.12 + Math.random() * 0.18;
+        if (
+          Math.abs(x - floor.x) + size > floor.w / 2 ||
+          Math.abs(z - floor.z) + size > floor.d / 2
+        )
+          continue;
         stains.push({
-          x: s.endX + (Math.random() - 0.5) * 0.55,
-          y: floor + 0.012,
-          z: s.endZ + (Math.random() - 0.5) * 0.55,
-          size: 0.12 + Math.random() * 0.18,
+          x,
+          y: floor.y + floor.h / 2 + 0.012,
+          z,
+          size,
           angle: Math.random() * Math.PI,
           life: 3,
         });
-      while (stains.length > 96) stains.shift();
+      }
     }
     while (stains.length > 96) stains.shift();
   }

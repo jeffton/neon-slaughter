@@ -105,12 +105,12 @@ export class Game {
   input(id, msg, receivedTick = this.tick) {
     const queue = this.inputs.get(id);
     const p = this.players.get(id);
-    const { seq, life, yaw, pitch, x, z, jump, fire } = msg;
+    const { seq, life, yaw, pitch, x, z, jump, fire, firePressed } = msg;
     if (!queue || !Number.isSafeInteger(seq) || seq <= (queue.pending?.seq ?? p.ack)
       || life !== p.life || ![yaw, pitch, x, z].every(Number.isFinite)) return;
     queue.pending = {
       seq, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch: clamp(pitch, Math.PI / 2 - 0.001),
-      x: clamp(x, 1), z: clamp(z, 1), jump: jump === true, fire: fire === true,
+      x: clamp(x, 1), z: clamp(z, 1), jump: jump === true, fire: fire === true, firePressed: firePressed === true,
       receivedTick: Math.max(this.tick - HISTORY_TICKS, Math.min(this.tick, receivedTick)),
     };
   }
@@ -123,7 +123,8 @@ export class Game {
       queue.pending = null;
       p.ack = cmd.seq;
       queue.lastTick = this.tick;
-      queue.current = { ...cmd, jump: false, receivedTick: undefined };
+      queue.current = { ...cmd, jump: false, firePressed: false, receivedTick: undefined };
+      cmd.fire ||= cmd.firePressed;
       return cmd;
     }
     return this.tick - queue.lastTick <= HOLD_TICKS ? queue.current : neutral(p.yaw, p.pitch);

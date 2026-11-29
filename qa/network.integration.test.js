@@ -123,7 +123,7 @@ async function impairedLink(t, endpoint) {
     for (const socket of relay.clients) socket.terminate();
     await new Promise((resolve) => relay.close(resolve));
   });
-  const link = { drop: false };
+  const link = { drop: false, inputs: [] };
   relay.on('connection', (client) => {
     const server = new WebSocket(endpoint, { autoPong: false });
     let snapshots = 0;
@@ -132,7 +132,11 @@ async function impairedLink(t, endpoint) {
         if (socket.readyState === WebSocket.OPEN) socket.send(bytes.toString());
       });
     };
-    client.on('message', (bytes) => forward(server, bytes, 45));
+    client.on('message', (bytes) => {
+      const message = JSON.parse(bytes);
+      if (message.t === 'input') link.inputs.push(message);
+      forward(server, bytes, 45);
+    });
     server.on('message', (bytes) => {
       if (JSON.parse(bytes).t === 'state' && (link.drop || ++snapshots % 5 === 0)) return;
       forward(client, bytes, 45);
@@ -164,6 +168,14 @@ test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', a
   client.step({ ...neutral, x: 1 });
   assert.ok(playerIn(client.sample(), previousId).x > initialPlayer.x, 'local movement present before any incoming ack');
   assert.equal(playerIn(wire, previousId).x, initialPlayer.x);
+  for (let i = 0; i < 20; i++) client.step({ ...neutral, jump: i === 5, fire: i === 8 });
+  await until(() => link.inputs.length === 1, 'render catch-up does not send a burst');
+  await delay(20);
+  client.step(neutral);
+  await until(() => link.inputs.length === 2, 'next real input tick sends latched edges');
+  assert.deepEqual(link.inputs.map(({ seq, jump, fire, firePressed }) => [seq, jump, fire, firePressed]), [
+    [1, false, false, false], [2, true, false, true],
+  ]);
   await until(() => playerIn(wire, previousId).ack > initialPlayer.ack, 'local command acknowledged');
   await until(() => client.latency !== null, 'application ping returns measured latency');
   assert.ok(client.latency >= 80);
@@ -182,7 +194,7 @@ test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', a
   await until(() => !playerIn(peer.state, rejoined), 'permanent close removes player from other peer');
 });
 
-test('ordinary input bursts preserve order and pulse edges while obsolete lives are ignored', async (t) => {
+test('bursts coalesce to current controls without dropping jump or fire or retaining old lives', async (t) => {
   const game = new Game({ bots: 0 });
   const received = [];
   const applyInput = game.input.bind(game);
@@ -191,15 +203,22 @@ test('ordinary input bursts preserve order and pulse edges while obsolete lives 
     applyInput(id, command, receivedTick);
   };
   const peer = await connect(t, await listen(t, game));
-  peer.send({ life: peer.player.life - 1, fire: true });
-  for (let i = 0; i < 5; i++) peer.send({ x: 1, fire: i === 1, jump: i === 2 });
-  await until(() => peer.player.ack === 6, 'all five in-life commands arrive');
-  assert.deepEqual(received.map(({ seq, fire, jump }) => [seq, fire, jump]), [
-    [2, false, false], [3, true, false], [4, false, true], [5, false, false], [6, false, false],
-  ]);
+  await until(() => peer.player.grounded, 'player is grounded before buffered jump');
+  for (let i = 0; i < 40; i++) peer.send({ x: 1, fire: i === 6, jump: i === 8 });
+  const latest = peer.send({ yaw: 0.5 });
+  peer.send({ life: peer.player.life - 1, x: -1, fire: true, jump: true });
+  await until(() => peer.player.ack === latest, 'burst acknowledges newest valid command without disconnect');
+  assert.equal(peer.socket.readyState, WebSocket.OPEN);
+  assert.equal(received.at(-1).x, 0);
+  assert.equal(received.at(-1).fire, false);
+  assert.equal(peer.player.yaw, 0.5);
+  assert.ok(received.length < 5, 'simulation does not queue burst-sized historical controls');
+  assert.equal(received.filter(({ jump }) => jump).length, 1);
+  assert.equal(received.filter(({ firePressed }) => firePressed).length, 1);
   assert.ok(received.every(({ receivedTick, tick }) => receivedTick <= tick));
-  assert.ok(received.some(({ receivedTick, tick }) => receivedTick < tick));
-  assert.ok(received.at(-1).tick - received[0].tick >= 4);
+  await until(() => peer.player.y > 0 && game.shots.length > 0, 'authoritative jump and fire occurred');
+  await delay(270);
+  assert.equal(game.event, 1, 'coalesced release does not keep firing after the pulse');
 });
 
 function attemptSeat(t, endpoint) {
@@ -215,7 +234,7 @@ function attemptSeat(t, endpoint) {
   });
 }
 
-test('parallel admission admits only 16 and frees seats for waiting and new players', async (t) => {
+test('parallel admission admits only 64 and frees seats for waiting and new players', async (t) => {
   const game = new Game();
   const join = game.join.bind(game);
   const joined = [];
@@ -224,14 +243,14 @@ test('parallel admission admits only 16 and frees seats for waiting and new play
     join(id);
   };
   const endpoint = await listen(t, game);
-  const contenders = await Promise.all(Array.from({ length: 20 }, () => attemptSeat(t, endpoint)));
+  const contenders = await Promise.all(Array.from({ length: 68 }, () => attemptSeat(t, endpoint)));
   const admitted = contenders.filter(({ id }) => id);
   const refused = contenders.filter(({ code }) => code);
-  assert.equal(admitted.length, 16);
+  assert.equal(admitted.length, 64);
   assert.equal(refused.length, 4);
   assert.ok(refused.every(({ code, reason }) => code === 1013 && reason === 'Arena full'));
   assert.deepEqual(new Set(joined), new Set(admitted.map(({ id }) => id)));
-  assert.equal(game.players.size, 16);
+  assert.equal(game.players.size, 64);
   assert.equal(game.brains.size, 0);
 
   const statuses = [];
@@ -239,7 +258,7 @@ test('parallel admission admits only 16 and frees seats for waiting and new play
   t.after(() => waiting.close());
   await until(() => statuses.at(-1) === 'full', 'browser receives explicit full status');
   assert.equal(waiting.id, null);
-  assert.equal(joined.length, 16);
+  assert.equal(joined.length, 64);
 
   const departures = admitted.slice(0, 5);
   for (const { socket } of departures) socket.close();
@@ -248,7 +267,7 @@ test('parallel admission admits only 16 and frees seats for waiting and new play
   assert.ok(arrivals.every(({ id }) => id));
   await until(() => waiting.sample(), 'browser automatically claims the remaining free seat');
   assert.deepEqual(statuses, ['connecting', 'full', 'connected']);
-  assert.equal(waiting.sample().players.length, 16);
-  assert.equal(game.players.size, 16);
-  assert.equal(joined.length, 21);
+  assert.equal(waiting.sample().players.length, 64);
+  assert.equal(game.players.size, 64);
+  assert.equal(joined.length, 69);
 });

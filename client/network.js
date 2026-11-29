@@ -4,7 +4,8 @@ const FRAME_HISTORY = 0.35;
 const INTERPOLATION_DELAY = 0.10;
 const CORRECTION_DECAY_MS = 65;
 const PING_MS = 1000;
-const MAX_UNACKNOWLEDGED = Math.ceil(PING_MS / (DT * 1000));
+const INPUT_MS = DT * 1000;
+const MAX_UNACKNOWLEDGED = Math.ceil(PING_MS / INPUT_MS);
 const MAX_RECONNECT_MS = 3000;
 const FULL_RETRY_MS = 3000;
 const FULL_RETRY_JITTER_MS = 750;
@@ -34,6 +35,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   let full = false;
   let retry = 250;
   let seq = 0;
+  let nextInputAt = -Infinity;
   let pingSeq = 0;
   let pingSent;
   let predicted;
@@ -51,6 +53,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     id = null;
     latency = null;
     seq = 0;
+    nextInputAt = -Infinity;
     pingSent = undefined;
     latest = undefined;
     predicted = undefined;
@@ -194,12 +197,14 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       jumpPulse ||= jump;
       firePulse ||= fire && !previousFire;
       previousFire = fire;
-      if (pending.length >= MAX_UNACKNOWLEDGED || socket.bufferedAmount) return;
+      const now = performance.now();
+      if (now < nextInputAt || pending.length >= MAX_UNACKNOWLEDGED || socket.bufferedAmount) return;
+      nextInputAt = Math.max(nextInputAt + INPUT_MS, now + INPUT_MS / 2);
       const scale = Math.max(1, Math.hypot(x, z));
       const command = {
         t: 'input', seq: ++seq, life: predicted.life, yaw: yaw % (2 * Math.PI),
         pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
-        x: x / scale, z: z / scale, jump: jumpPulse, fire: fire || firePulse,
+        x: x / scale, z: z / scale, jump: jumpPulse, fire,
         firePressed: firePulse,
       };
       jumpPulse = false;
