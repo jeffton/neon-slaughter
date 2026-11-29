@@ -122,7 +122,11 @@ export function createWounds(hud) {
       const scale = (Math.min(w, h) / 440) * (0.91 + 0.19 * m.weight);
       ctx.save();
       ctx.translate(w / 2 + radius * dx, h / 2 + radius * dy);
-      ctx.rotate(angle);
+      const horizontalEdge = Math.abs(radius * dy) >= h / 2 - 0.01;
+      const edgeAngle = horizontalEdge
+        ? (dy < 0 ? 0 : Math.PI)
+        : (dx > 0 ? Math.PI / 2 : -Math.PI / 2);
+      ctx.rotate(edgeAngle);
       ctx.scale(scale, scale * (0.88 + Math.min(age * 5, 0.24)));
       ctx.globalAlpha = Math.min(1, (1 - age / duration) * 1.75);
       ctx.drawImage(m.stamp, -150, -9);
