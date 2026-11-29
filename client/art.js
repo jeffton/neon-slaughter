@@ -38,61 +38,69 @@ function batches(scene) {
   }
   return { add, flush };
 }
-function placard(scene, x, y, z, rot, w, h, title, sub, accent) {
+function factoryPrint(scene, z, reverse) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 256;
+  canvas.height = 512;
   const c = canvas.getContext('2d');
-  c.fillStyle = '#272638';
-  c.fillRect(0, 0, 1024, 256);
-  c.fillStyle = accent;
-  c.fillRect(0, 0, 18, 256);
-  c.fillRect(43, 190, 938, 5);
-  c.font = '900 126px sans-serif';
-  c.fillText(title, 38, 149, 920);
-
+  const ink = '#2e2235', paper = '#e6b780', shade = '#b98468';
+  const machine = reverse ? '#447467' : '#ab4f43';
+  const bright = reverse ? '#a9c490' : '#e38c57';
+  function shape(color, points, stroke = 0) {
+    c.beginPath();
+    points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+    if (stroke) {
+      c.strokeStyle = ink;
+      c.lineWidth = stroke;
+      c.lineJoin = 'miter';
+      c.stroke();
+    }
+  }
+  function disk(x, y, radius, fill) {
+    c.beginPath();
+    c.arc(x, y, radius, 0, 2 * Math.PI);
+    c.fillStyle = fill;
+    c.fill();
+  }
+  c.fillStyle = ink;
+  c.fillRect(0, 0, 1024, 512);
+  c.save();
+  c.beginPath();
+  c.rect(18, 18, 988, 476);
+  c.clip();
+  if (reverse) {
+    c.translate(1024, 0);
+    c.scale(-1, 1);
+  }
+  c.fillStyle = paper;
+  c.fillRect(0, 0, 1024, 512);
+  disk(574, 254, 203, '#f7cc94');
+  shape(shade, [[18, 377], [194, 305], [194, 277], [365, 277], [365, 344], [483, 344], [483, 398],
+    [628, 398], [628, 364], [740, 364], [740, 277], [882, 277], [882, 347], [1007, 347], [1007, 500], [18, 500]]);
+  shape(ink, [[18, 465], [220, 412], [415, 412], [584, 466], [752, 403], [1008, 403], [1008, 500], [18, 500]]);
+  shape(machine, [[0, 77], [488, 77], [545, 133], [901, 133], [901, 194], [490, 194], [437, 145], [0, 145]], 12);
+  shape(bright, [[18, 89], [479, 89], [536, 145], [899, 145], [899, 160], [522, 160], [467, 105], [18, 105]]);
+  shape(ink, [[558, 198], [572, 198], [572, 311], [558, 311]]);
+  shape(ink, [[674, 198], [688, 198], [688, 311], [674, 311]]);
+  shape(bright, [[537, 298], [710, 298], [755, 332], [733, 370], [515, 370], [495, 332]], 12);
+  shape(machine, [[493, 370], [754, 370], [743, 402], [729, 402], [729, 449], [700, 449],
+    [677, 414], [573, 414], [550, 449], [516, 449], [516, 402], [504, 402]], 12);
+  shape(ink, [[123, 244], [220, 244], [220, 486], [82, 486], [82, 285]]);
+  shape(machine, [[109, 296], [200, 296], [200, 486], [109, 486]]);
+  shape(bright, [[111, 308], [171, 308], [171, 342], [111, 342]]);
+  c.restore();
   const map = new T.CanvasTexture(canvas);
   map.colorSpace = T.SRGBColorSpace;
   map.anisotropy = 4;
-  const plate = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }));
-  plate.position.set(x, y, z);
-  plate.rotation.y = rot;
+  const plate = new T.Mesh(new T.PlaneGeometry(8.25, 4.125), new T.MeshBasicMaterial({ map }));
+  plate.position.set(0, 6.12, z);
+  plate.rotation.y = z > 0 ? Math.PI : 0;
   scene.add(plate);
 }
-function floorSkin(scene) {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 512;
-  const c = canvas.getContext('2d');
-  let seed = 42;
-  const rand = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) | 0), (seed >>> 0) / 4294967296);
-  c.fillStyle = '#3d3540';
-  c.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 6000; i++) {
-    c.fillStyle = rand() < 0.5 ? 'rgba(227,212,183,0.10)' : 'rgba(0,0,0,0.14)';
-    c.fillRect(rand() * 512, rand() * 512, rand() * 8 + 1, 1 + rand() * 2);
-  }
-  for (const dx of [0, 256]) {
-    c.fillStyle = '#25232f';
-    c.fillRect(dx, 0, 3, 512);
-    c.fillRect(dx, dx, 256, 3);
-    c.fillStyle = '#686270';
-    c.fillRect(dx + 3, 0, 1, 512);
-    for (const tx of [10, 246])
-      for (const tz of [10, 247, 265, 502]) {
-        c.fillStyle = '#272331';
-        c.fillRect(dx + tx, tz, 3, 3);
-      }
-  }
-  const map = new T.CanvasTexture(canvas);
-  map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.repeat.set(10, 8);
-  map.colorSpace = T.SRGBColorSpace;
-  map.anisotropy = 8;
-  const floor = new T.Mesh(new T.PlaneGeometry(40, 32), new T.MeshStandardMaterial({ map, roughness: 0.82 }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = 0.002;
-  scene.add(floor);
-}
+
 function lightPool(scene, x, y, z, radius, color, opacity) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
@@ -119,7 +127,6 @@ function lightPool(scene, x, y, z, radius, color, opacity) {
   scene.add(plane);
 }
 export function buildArena(scene, { textureMaps = true } = {}) {
-  const sign = textureMaps ? placard : () => {};
   scene.background = new T.Color(0x211c35);
   scene.fog = new T.FogExp2(0x292139, 0.015);
   scene.add(new T.HemisphereLight(0xffe3df, 0x8573aa, 1.55));
@@ -132,22 +139,22 @@ export function buildArena(scene, { textureMaps = true } = {}) {
   const { add, flush } = batches(scene);
   const bar = (color, ...args) => add(cube, color, ...args);
   const glow = (color, x, y, z, w, h, d) => add(cube, color, x, y, z, w, h, d, 0, 0, 0, true);
-  const steel = 0x473e55,
-    beam = 0x352e42,
-    copper = 0xaf6039,
-    creamMetal = 0xa9a09d;
+  const steel = 0x847b77,
+    beam = 0x4f434c,
+    copper = 0xc26c4e,
+    creamMetal = 0xd6b48a;
   const palette = {
     floor: beam,
-    wall: 0x342a36,
-    deck: 0x55434a,
-    bridge: 0x79524d,
-    stair: 0x625660,
-    cargo: 0x9b4342,
-    case: 0x496a6c,
+    wall: 0x82777c,
+    deck: 0x888d84,
+    bridge: 0xc5774f,
+    stair: 0x949686,
+    cargo: 0xb75d54,
+    case: 0x628b80,
     pier: steel,
-    office: 0x55636c,
-    corridor: 0x685066,
-    roof: 0x544656,
+    office: 0x617b74,
+    corridor: 0x777269,
+    roof: 0x7c7d72,
   };
   for (const b of boxes) {
     const { x, y, z, w, h, d, mat } = b;
@@ -160,7 +167,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       }
     }
     if (mat === 'bridge' || mat === 'deck') {
-      for (const s of [-1, 1]) glow(mat === 'bridge' ? amber : icy, x, y, z + (s * d) / 2, w - 0.25, 0.046, 0.022);
+      for (const s of [-1, 1]) glow(mat === 'bridge' ? 0xffc98c : 0xaed6a7, x, y, z + (s * d) / 2, w - 0.25, 0.046, 0.022);
       const len = mat === 'deck' ? d : w;
       for (let j = -len / 2 + 0.1; j < len / 2; j += 0.72) {
         bar(
@@ -175,22 +182,8 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       }
     }
   }
-  if (textureMaps) floorSkin(scene);
   for (const s of [-1, 1]) {
-    const color = s === -1 ? amber : icy;
-    const badge = s < 0 ? '#ffcc8e' : '#acefee';
-    sign(
-      scene,
-      s * 7,
-      2.58,
-      s * 7.625,
-      s > 0 ? Math.PI : 0,
-      3.6,
-      0.56,
-      s < 0 ? 'WINDER' : 'CONTROL',
-      'SWITCH HOUSE     11 kV',
-      badge,
-    );
+    const color = s === -1 ? 0xe8af77 : 0xbad7a0;
     for (const e of [-1, 1]) {
       glow(color, s * 17.85, 2.865, e * 6.2, 0.18, 0.024, 6.9);
       for (const v of [-1, 0, 1]) {
@@ -200,30 +193,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     }
     glow(color, s * 7, 2.856, s * 10.5, 2.5, 0.035, 0.12);
     glow(color, s * 7, 1.235, s * 7.62, 3.3, 0.045, 0.08);
-    sign(
-      scene,
-      s * 19.82,
-      5.4,
-      0,
-      (-s * Math.PI) / 2,
-      9,
-      2.25,
-      s === -1 ? 'COILS' : 'LIFT',
-      s === -1 ? 'MAGNETIC FREIGHT   :   WINDING HALL' : 'MAGNETIC FREIGHT   :   TRANSFER DECK',
-      s === -1 ? '#ffbb71' : '#a1efec',
-    );
-    sign(
-      scene,
-      0,
-      5.4,
-      s * 15.84,
-      s < 0 ? 0 : Math.PI,
-      9,
-      2.25,
-      s === -1 ? 'ARC SPOOL' : 'EXCHANGE',
-      'MFX   /   NIGHT DIVISION      SECTOR C–19',
-      '#f1d5ba',
-    );
+    if (textureMaps) factoryPrint(scene, s * 15.79, s > 0);
     for (const z of [-12, -6, 6, 12]) {
       bar(beam, s * 19.89, 3.8, z, 0.24, 7.6, 2.5);
       for (let j = 0; j < 9; j++) bar(steel, s * 19.74, 0.65 + j * 0.65, z, 0.12, 0.23, 2.32);
@@ -234,9 +204,6 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       bar(beam, x, 3.7, s * 15.9, 3.8, 7.4, 0.2);
       for (let j = 0; j < 7; j++) bar(steel, x, 0.7 + j * 0.87, s * 15.73, 3.65, 0.74, 0.17);
       glow(color, x, 4.91, s * 15.6, 2.6, 0.07, 0.06);
-    }
-    for (const x of [-17.8, -8.2, 8.2, 17.8]) {
-      for (let z = -13; z <= 13; z += 2.15) bar(0xaf917a, x + s * 0.09, 0.013, z, 0.055, 0.014, 1.5);
     }
     for (const x of [-6.7, 6.7]) {
       bar(beam, x, 8.7, 0, 0.35, 0.7, 33);
@@ -249,7 +216,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     for (let x = -19; x < 20; x += 2) bar(steel, x, 10.15, z, 0.14, 2.09, 0.17, 0, 0, Math.sign(((x + 20) % 4) - 2) * 1.04);
   }
   for (let z = -14; z <= 14; z += 7) {
-    bar(0x332b46, 0, 11.84, z, 40.9, 0.19, 4.45, -0.12);
+    bar(0x675f65, 0, 11.84, z, 40.9, 0.19, 4.45, -0.12);
     for (const side of [-1, 1]) {
       bar(0x556073, side * 11.2, 11.59, z - 2.37, 15.5, 0.12, 0.58, -0.12);
       glow(0xafcae2, side * 11.2, 11.54, z - 2.49, 14.7, 0.04, 0.14);
@@ -307,6 +274,5 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     add(ring, color, p.x, p.y + 0.08, p.z, 0.62, 0.62, 0.31, Math.PI / 2, 0, 0, true);
     if (textureMaps) lightPool(scene, p.x, p.y + 0.02, p.z, 2.3, color, 0.17);
   }
-  if (textureMaps) lightPool(scene, 0, 0.024, 0, 8, amber, 0.085);
   flush();
 }

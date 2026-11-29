@@ -37,7 +37,8 @@ function readFixtures(scene) {
       const { min: a, max: b } = bound;
       const width = Math.max(b.x - a.x, b.z - a.z);
       if (width < 0.45 || b.y - a.y > 0.32) continue;
-      const cold = mesh.material.color.b > mesh.material.color.r;
+      const { r, g, b: blue } = mesh.material.color;
+      const cold = Math.max(blue, g) > r;
       putFixture(fixtures, [a.x, a.y, a.z, b.x, b.y, b.z], cold ? 0x2bdeff : 0xffa34d,
         width > 5 ? 4.1 : 3.6, width > 5 ? 0.58 : 0.66);
     }

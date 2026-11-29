@@ -1,68 +1,97 @@
 import * as T from 'three';
 
+const vertex = `
+varying vec3 inkWorld;
+varying vec2 inkUV;
+`;
+
 const fragment = `
-uniform highp sampler3D spoolField;
-varying vec3 spoolPosition;
-float spoolNoise(vec3 p) {
-  vec3 i = floor(p), f = fract(p);
-  f = f * f * (3.0 - 2.0 * f);
-  vec4 s = dot(i, vec3(13.11, 61.47, 17.73)) + vec4(0.0, 13.11, 61.47, 74.58);
-  vec4 a = fract(sin(s) * 14821.893);
-  vec4 b = fract(sin(s + 17.73) * 14821.893);
-  vec4 m = mix(a, b, f.z);
-  return mix(mix(m.x, m.y, f.x), mix(m.z, m.w, f.x), f.y);
+uniform highp sampler3D printField;
+uniform bool contourBox;
+varying vec3 inkWorld;
+varying vec2 inkUV;
+
+float stamp(float value, float split) {
+  float aa = max(fwidth(value) * 0.45, 0.008);
+  return smoothstep(split - aa, split + aa, value);
+}
+
+float halftone(vec2 p) {
+  vec2 paper = vec2(p.x + p.y, p.y - p.x) * 8.0;
+  float width = length(fwidth(paper));
+  vec2 dotUV = fract(paper) - 0.5;
+  float radius = length(dotUV);
+  return (1.0 - smoothstep(0.19, 0.19 + width * 0.65, radius)) * (1.0 - smoothstep(0.28, 0.8, width));
 }
 `;
 
-function coat(material, field) {
+function coat(material, field, box) {
+  material.customProgramCacheKey = () => box ? 'ink-box' : 'ink-round';
   material.onBeforeCompile = shader => {
-    shader.uniforms.spoolField = { value: field };
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 spoolPosition;')
+    shader.uniforms.printField = { value: field };
+    shader.uniforms.contourBox = { value: box };
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\n' + vertex)
       .replace('#include <project_vertex>', `
       #include <project_vertex>
-      vec4 surfacePoint = vec4(transformed, 1.0);
+      vec4 point = vec4(transformed, 1.0);
       #ifdef USE_INSTANCING
-        surfacePoint = instanceMatrix * surfacePoint;
+        point = instanceMatrix * point;
       #endif
-      spoolPosition = (modelMatrix * surfacePoint).xyz;`);
+      inkWorld = (modelMatrix * point).xyz;
+      inkUV = uv;`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\n' + fragment)
-      .replace('#include <roughnessmap_fragment>', `
-      #include <roughnessmap_fragment>
-      vec3 p = spoolPosition;
-      vec3 fineP = p * vec3(5.0, 37.0, 37.0);
-      float grainWeight = 1.0 - smoothstep(0.44, 1.55, length(fwidth(fineP)));
-      float brushing = 0.0;
-      if (grainWeight > 0.0) brushing = (spoolNoise(fineP) - 0.5) * grainWeight;
-      float temper = spoolNoise(p * vec3(0.76, 1.2, 0.82));
-      diffuseColor.rgb *= 0.79 + temper * 0.35 + brushing * 0.24;
-      roughnessFactor = clamp(roughnessFactor + (temper - 0.5) * 0.27 + brushing * 0.08, 0.25, 1.0);`)
       .replace('#include <opaque_fragment>', `
-      vec4 pool = texture(spoolField, (p + vec3(20.5, 0.05, 16.5)) / vec3(41.0, 12.0, 33.0));
+      vec3 p = inkWorld;
+      vec4 field = texture(printField, (p + vec3(20.5, 0.05, 16.5)) / vec3(41.0, 12.0, 33.0));
       vec3 n = normalize(inverseTransformDirection(normal, viewMatrix));
       vec3 eye = normalize(cameraPosition - p);
-      float rake = 0.39 + 0.61 * max(n.y, dot(n, normalize(vec3(p.x < 0.0 ? 0.7 : -0.7, 0.32, 0.15))));
-      float grazing = pow(1.0 - max(dot(n, eye), 0.0), 3.0);
-      applyArenaLight(outgoingLight, diffuseColor.rgb, pool, rake, grazing, temper);
-      if (abs(p.z) < 1.5 && abs(p.x) < 10.61 && abs(p.y - 2.5) < 0.03 && n.y < -0.8) {
-        float rib = abs(fract(p.x / 1.48 + 0.5) - 0.5);
-        float groove = 1.0 - smoothstep(0.025, 0.055, rib);
-        float lip = smoothstep(0.032, 0.05, rib) * (1.0 - smoothstep(0.071, 0.1, rib));
-        float rail = smoothstep(0.96, 1.02, abs(p.z));
-        outgoingLight *= mix(0.66, 1.0, rail) * (1.0 - groove * 0.37 + lip * 0.22);
+      vec3 paper = diffuseColor.rgb;
+      bool ground = abs(p.y) < 0.01 && n.y > 0.9;
+      if (ground) {
+        vec2 tiled = (p.xz + vec2(2.0, 1.6)) / vec2(4.0, 3.2);
+        vec2 seam = abs(fract(tiled) - 0.5);
+        float line = 1.0 - stamp(max(seam.x, seam.y), 0.49);
+        float alternate = mod(dot(floor(tiled), vec2(1.0)), 2.0);
+        vec3 clay = vec3(0.37, 0.177, 0.114);
+        vec3 apron = vec3(0.09, 0.235, 0.214);
+        vec3 railBed = vec3(0.183, 0.095, 0.119);
+        float central = 1.0 - stamp(abs(p.x), 8.25);
+        float transfer = 1.0 - stamp(abs(p.z), 2.12);
+        float loading = stamp(abs(p.z), 11.9);
+        paper = mix(apron, clay, central);
+        paper = mix(paper, railBed, transfer);
+        paper = mix(paper, paper * vec3(0.64, 0.79, 0.82), loading * central);
+        paper *= mix(0.92, 1.0, alternate) * mix(0.70, 1.0, line);
       }
-      #include <opaque_fragment>`)
-      .replace('void main() {', `void applyArenaLight(inout vec3 rgb, vec3 paint, vec4 pool, float rake, float grazing, float temper) {
-        vec3 shadowTint = vec3(0.76, 0.83, 1.18);
-        rgb *= mix(vec3(1.0), shadowTint, 0.62 + pool.a * 0.3) * (1.0 - 1.03 * pool.a);
-        vec3 illuminated = mix(vec3(0.042), paint, 0.69);
-        rgb += pool.rgb * (illuminated * (0.62 + rake * 1.15) + grazing * (0.027 + temper * 0.028));
+      float lit = dot(n, vec3(-0.397, 0.794, 0.46));
+      float fixture = max(field.r, max(field.g, field.b));
+      float shadow = lit * 0.60 + fixture * 0.52 - field.a * 1.5;
+      float lightGrade = stamp(shadow, 0.06);
+      float topGrade = stamp(shadow, 0.53);
+      vec3 tone = mix(vec3(0.22, 0.235, 0.35), vec3(0.57, 0.61, 0.68), lightGrade);
+      tone = mix(tone, vec3(0.88, 0.80, 0.73), topGrade);
+      vec3 darkInk = vec3(0.014, 0.009, 0.022);
+      vec3 wine = vec3(0.023, 0.008, 0.034);
+      vec3 wash = mix(paper * tone, wine, 0.07 + field.a * 0.18);
+      wash += field.rgb * (0.025 + stamp(fixture, 0.29) * 0.115);
+      vec2 printing = abs(n.y) > 0.5 ? p.xz : (abs(n.x) > 0.5 ? p.zy : p.xy);
+      wash *= 1.0 - halftone(printing) * (1.0 - lightGrade) * 0.25;
+      if (contourBox && !ground) {
+        vec2 edge = min(inkUV, 1.0 - inkUV);
+        vec2 pixels = edge / max(fwidth(inkUV), vec2(0.00001));
+        float outline = min(pixels.x, pixels.y);
+        wash = mix(darkInk, wash, smoothstep(0.32, 1.37, outline));
       }
-      void main() {`);
+      if (!contourBox && !ground) {
+        float grazing = max(dot(n, eye), 0.0);
+        wash = mix(darkInk, wash, smoothstep(0.05, 0.16, grazing));
+      }
+      outgoingLight = wash;
+      #include <opaque_fragment>`);
   };
-  material.needsUpdate = true;
 }
 
-export async function finishArena(scene) {
+async function loadField() {
   const response = await fetch(new URL('./lightfield.bin', import.meta.url));
   if (!response.ok) throw new Error(`Arena lightfield: HTTP ${response.status}`);
   const decoder = response.body.pipeThrough(new DecompressionStream('gzip'));
@@ -73,23 +102,27 @@ export async function finishArena(scene) {
   for (let row = 0; row < rgba.length; row += stride) {
     for (let i = row + 4; i < row + stride; i++) rgba[i] += rgba[i - 4];
   }
-  const field = new T.Data3DTexture(rgba, width, height, depth);
-  field.magFilter = field.minFilter = T.LinearFilter;
-  field.needsUpdate = true;
-  const surfaces = new Set();
+  const texture = new T.Data3DTexture(rgba, width, height, depth);
+  texture.magFilter = texture.minFilter = T.LinearFilter;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export async function finishArena(scene) {
+  const field = await loadField();
+  const variants = new Map();
   scene.traverse(mesh => {
-    if (mesh.material?.isMeshStandardMaterial) surfaces.add(mesh.material);
-  });
-  for (const material of surfaces) coat(material, field);
-  scene.background.set(0x191c32);
-  scene.fog.color.set(0x24233b);
-  scene.fog.density = 0.017;
-  for (const light of scene.children) {
-    if (light.isHemisphereLight) {
-      light.color.set(0xd5d7ff);
-      light.groundColor.set(0x8684b0);
-      light.intensity *= 0.83;
+    if (!mesh.material?.isMeshStandardMaterial) return;
+    const box = mesh.geometry.type === 'BoxGeometry';
+    const key = mesh.material.uuid + box;
+    if (!variants.has(key)) {
+      const material = mesh.material.clone();
+      coat(material, field, box);
+      variants.set(key, material);
     }
-    if (light.isDirectionalLight) light.intensity *= 0.77;
-  }
+    mesh.material = variants.get(key);
+  });
+  scene.background.set(0x382d3b);
+  scene.fog.color.set(0x48404b);
+  scene.fog.density = 0.010;
 }
