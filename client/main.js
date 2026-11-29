@@ -60,8 +60,7 @@ let net,
   last = performance.now(),
   acc = 0,
   lastFire = 0,
-  lastLife,
-  lastDeaths,
+  spawnView,
   previousPlayers = [],
   authoritativeLife;
 let weapon = "stitch";
@@ -91,6 +90,7 @@ function disconnect() {
   wounds.clear();
   deathBlink.reset();
   previousPlayers = [];
+  audio.clearPendingShot();
   audio.suspend();
   input.clear();
   document.exitPointerLock?.();
@@ -98,7 +98,8 @@ function disconnect() {
   document.querySelector("#start").textContent = "PLAY";
   for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
-  lastLife = lastDeaths = authoritativeLife = undefined;
+  authoritativeLife = undefined;
+  spawnView = undefined;
   combatEvents.reset();
   remoteShots.clear();
   document.querySelector("#health").textContent = "—";
@@ -113,7 +114,21 @@ function enter(pointer = true) {
           !document.hidden && overlay.classList.contains("hidden");
         combatEvents.observe(state, playing);
         const me = state.players.find((p) => p.id === net?.id);
-        if (me) deathBlink.observe(me.deaths, playing);
+        if (me) {
+          const { died, spawned } = deathBlink.observe(me, playing);
+          if (died) {
+            input.clear();
+            audio.clearPendingShot();
+            kick = 0;
+            lastFire = -Infinity;
+            if (playing) audio.death();
+          }
+          if (spawned) {
+            input.clear();
+            weapon = me.weapon;
+            spawnView = { yaw: me.yaw, pitch: me.pitch, cue: playing };
+          }
+        }
         if (me && me.life !== authoritativeLife) {
           authoritativeLife = me.life;
           input.setAngles(me.yaw, me.pitch);
@@ -122,6 +137,7 @@ function enter(pointer = true) {
       onStatus(status) {
         if (status !== "connected") {
           input.clear();
+          audio.clearPendingShot();
           effects.reset();
           wounds.clear();
           deathBlink.reset();
@@ -130,7 +146,8 @@ function enter(pointer = true) {
           remoteShots.clear();
           for (const obj of avatars.values()) disposeAvatar(obj);
           avatars.clear();
-          lastLife = lastDeaths = authoritativeLife = undefined;
+          authoritativeLife = undefined;
+          spawnView = undefined;
           document.querySelector("#health").textContent = "—";
           showRecord("—", "—");
         }
@@ -159,6 +176,7 @@ muteButton.onclick = toggleMute;
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) {
     deathBlink.cancel();
+    if (spawnView) spawnView.cue = false;
     combatEvents.discard();
     audio.suspend();
   } else if (net && overlay.classList.contains("hidden")) audio.start();
@@ -175,6 +193,7 @@ document.addEventListener("pointerlockchange", () => {
   ) {
     input.clear();
     deathBlink.cancel();
+    if (spawnView) spawnView.cue = false;
     combatEvents.discard();
     audio.suspend();
     overlay.classList.remove("hidden");
@@ -194,8 +213,15 @@ function frame(now) {
   acc += dt;
   if (input.pollGamepad() && !overlay.classList.contains("hidden"))
     enter(false);
+  const viewReady = deathBlink.present();
+  if (viewReady && spawnView) {
+    input.clear();
+    input.setAngles(spawnView.yaw, spawnView.pitch);
+    if (spawnView.cue) audio.respawn();
+    spawnView = undefined;
+  }
   while (acc >= 1 / 60) {
-    if (net) {
+    if (net && viewReady) {
       const command = overlay.classList.contains("hidden")
         ? input.sample()
         : { ...input.angles, x: 0, z: 0, jump: false, fire: false };
@@ -218,33 +244,26 @@ function frame(now) {
     const lastPose = previousPlayers.find((p) => p.id === net.id);
     const lastViewYaw = camera.rotation.y;
     if (me) {
-      gun.visible = true;
-      if (lastLife !== undefined && me.deaths > lastDeaths) {
-        audio.death();
-        audio.respawn();
-      } else if (lastPose && me.hp < lastPose.hp) {
-        audio.injury();
+      const dead = Boolean(me.respawnAt);
+      gun.visible = !dead && viewReady;
+      if (dead) {
+        camera.position.set(me.x, me.y + EYE_HEIGHT - deathBlink.fall(), me.z);
+      } else if (viewReady) {
+        camera.position.set(me.x, me.y + EYE_HEIGHT, me.z);
+        camera.rotation.y = input.angles.yaw;
+        camera.rotation.x = input.angles.pitch;
+        if (lastPose?.life === me.life && me.hp < lastPose.hp) audio.injury();
+        if (me.weapon !== weapon && me.weapon !== "stitch") audio.pickup();
+        weapon = me.weapon;
+        updateViewGun(gun, weapon, now / 1000, kick, net.movement);
       }
-      lastLife = me.life;
-      lastDeaths = me.deaths;
-      camera.position.set(me.x, me.y + EYE_HEIGHT, me.z);
-      camera.rotation.y = input.angles.yaw;
-      camera.rotation.x = input.angles.pitch;
-      if (
-        lastLife !== undefined &&
-        me.weapon !== weapon &&
-        me.weapon !== "stitch"
-      )
-        audio.pickup();
-      weapon = me.weapon;
       document.querySelector("#health").textContent = me.hp;
       showRecord(me.kills, me.deaths);
       document.querySelector("#weapon").textContent = weapon.toUpperCase();
-      updateViewGun(gun, weapon, now / 1000, kick, net.movement);
     }
     const ids = new Set();
     for (const p of state.players) {
-      if (p.id === net.id) continue;
+      if (p.id === net.id || p.respawnAt) continue;
       ids.add(p.id);
       if (!avatars.has(p.id)) {
         const avatar = createAvatar(p.bot);

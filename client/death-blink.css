@@ -15,12 +15,32 @@
 }
 .death-blink-upper {
   top: 0;
-  border-radius: 0 0 50% 50% / 0 0 14% 14%;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% 100%,
+    88% 95%,
+    70% 91%,
+    50% 90%,
+    30% 91%,
+    12% 95%,
+    0 100%
+  );
   transform: translateY(-100%);
 }
 .death-blink-lower {
   bottom: 0;
-  border-radius: 50% 50% 0 0 / 14% 14% 0 0;
+  clip-path: polygon(
+    0 0,
+    12% 5%,
+    30% 9%,
+    50% 10%,
+    70% 9%,
+    88% 5%,
+    100% 0,
+    100% 100%,
+    0 100%
+  );
   transform: translateY(100%);
 }
 .death-blink-shade {

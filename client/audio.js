@@ -130,6 +130,7 @@ export function createAudio() {
       else activate();
       return muted;
     },
+    clearPendingShot() { pendingShot = undefined; },
     shot(weapon, spatial) {
       if (!spatial && ctx && ctx.state !== "running" && wanted && !muted && !document.hidden && clips.has(weapon)) {
         pendingShot = { weapon, at: performance.now() };
@@ -141,7 +142,7 @@ export function createAudio() {
     hit(kill) { play(kill ? "kill" : "hit"); },
     injury() { play("injury"); },
     death() { play("death"); },
-    respawn() { play("respawn", undefined, 0.16); },
+    respawn() { play("respawn"); },
     pickup() { play("pickup"); },
   };
 }
