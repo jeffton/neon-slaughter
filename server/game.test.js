@@ -159,8 +159,12 @@ test('a routing bot crosses long edges and climbs to a rival above the freight b
 test('default solo bots contest pickups, navigate cover and reach the player', () => {
   const game = new Game();
   game.join('human');
-  advance(game, 3600);
+  const collected = new Set();
+  for (let i = 0; i < 3600; i++) {
+    for (const p of game.step().players) if (p.bot) collected.add(p.weapon);
+  }
   const state = game.snapshot();
   assert.ok(state.players.find(p => p.id === 'human').deaths > 0);
   assert.ok(state.players.filter(p => p.bot).every(p => p.kills > 0 && p.deaths > 0));
+  assert.ok(['fan', 'lance', 'orb'].every(weapon => collected.has(weapon)));
 });
