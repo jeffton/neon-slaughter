@@ -36,6 +36,7 @@ const audio = createAudio();
 const effects = createEffects(scene);
 const avatars = new Map();
 const seen = new Set();
+const remoteShots = new Map();
 let net,
   kick = 0,
   last = performance.now(),
@@ -61,6 +62,7 @@ function disconnect() {
   net?.close();
   net = null;
   effects.reset();
+  audio.suspend();
   input.clear();
   document.exitPointerLock?.();
   overlay.classList.remove("hidden");
@@ -88,6 +90,7 @@ function enter(pointer = true) {
           input.clear();
           effects.reset();
           seen.clear();
+          remoteShots.clear();
           for (const obj of avatars.values()) scene.remove(obj);
           avatars.clear();
           lastLife = lastDeaths = authoritativeLife = undefined;
@@ -111,8 +114,20 @@ function enter(pointer = true) {
   audio.start();
 }
 document.querySelector("#start").onclick = () => enter(true);
+const muteButton = document.querySelector("#mute");
+function toggleMute() {
+  const muted = audio.toggleMute();
+  muteButton.textContent = muted ? "SOUND OFF" : "SOUND ON";
+  muteButton.setAttribute("aria-pressed", String(muted));
+}
+muteButton.onclick = toggleMute;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) audio.suspend();
+  else if (net && overlay.classList.contains("hidden")) audio.start();
+});
 addEventListener("keydown", (e) => {
   if (e.code === "Escape" && net) disconnect();
+  if (e.code === "KeyM" && !e.repeat) toggleMute();
 });
 document.addEventListener("pointerlockchange", () => {
   if (
@@ -121,6 +136,7 @@ document.addEventListener("pointerlockchange", () => {
     matchMedia("(pointer:fine)").matches
   ) {
     input.clear();
+    audio.suspend();
     overlay.classList.remove("hidden");
     document.querySelector("#start").firstChild.textContent =
       "RESUME THE EXCHANGE ";
@@ -168,6 +184,7 @@ function frame(now) {
       if (lastLife === undefined || me.life !== lastLife) {
         if (lastLife !== undefined && me.deaths > lastDeaths) {
           audio.death();
+          audio.respawn();
           flash("REASSEMBLED");
         }
       }
@@ -176,6 +193,12 @@ function frame(now) {
       camera.position.set(me.x, me.y + EYE_HEIGHT, me.z);
       camera.rotation.y = input.angles.yaw;
       camera.rotation.x = input.angles.pitch;
+      if (
+        lastLife !== undefined &&
+        me.weapon !== weapon &&
+        me.weapon !== "stitch"
+      )
+        audio.pickup();
       weapon = me.weapon;
       document.querySelector("#health").textContent = me.hp;
       document.querySelector("#score").innerHTML =
@@ -204,6 +227,27 @@ function frame(now) {
       seen.add(shot.id);
       if (seen.size > 1000) seen.delete(seen.values().next().value);
       effects.shot(shot);
+      if (shot.player !== net.id) {
+        const previous = remoteShots.get(shot.player) ?? -Infinity;
+        if (now - previous >= WEAPONS[shot.weapon].cooldown * 500) {
+          remoteShots.set(shot.player, now);
+          const dx = shot.x - camera.position.x,
+            dz = shot.z - camera.position.z;
+          const distance = Math.hypot(dx, shot.y - camera.position.y, dz);
+          const pan = distance
+            ? Math.max(
+                -1,
+                Math.min(
+                  1,
+                  (dx * Math.cos(camera.rotation.y) -
+                    dz * Math.sin(camera.rotation.y)) /
+                    distance,
+                ),
+              )
+            : 0;
+          audio.shot(shot.weapon, { pan, distance });
+        }
+      }
       if (shot.player === net.id && shot.hit && shot.hit !== net.id) {
         audio.hit(shot.kill);
         crosshair.classList.remove("hit", "kill");
