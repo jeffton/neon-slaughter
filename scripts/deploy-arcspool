@@ -4,15 +4,21 @@ set -euo pipefail
 root=/var/www/arcspool
 unit=arcspool.service
 unit_path=/etc/systemd/system/$unit
-hostname=arcspool.roybot.se
-site=/etc/nginx/sites-available/$hostname
-enabled=/etc/nginx/sites-enabled/$hostname
+hostname=bruiseworks.roybot.se
+legacy=arcspool.roybot.se
+site=/etc/nginx/sites-available/$legacy
+enabled=/etc/nginx/sites-enabled/$legacy
 local_origin=http://127.0.0.1:3161
 previous=''
 new_release=''
 routing_changed=no
 service_start_attempted=no
 nginx_reloaded=no
+vhost_replaced=no
+client_only=no
+client_pid=''
+client_runtime=''
+replace_site=no
 
 stage_release() {
     local repo rev stage
@@ -38,12 +44,32 @@ point_current() {
     ln -s -- "$1" "$root/.current-next" && mv -Tf -- "$root/.current-next" "$root/current"
 }
 
+replace_vhost() {
+    local next status=0
+    next=$(mktemp "$site.next.XXXXXXXX") || return 1
+    install -m 0644 "$1" "$next" && mv -Tf -- "$next" "$site" || status=$?
+    if [[ -e $next ]]; then unlink "$next" || status=$?; fi
+    return "$status"
+}
+
 restore_routing() {
     local failed=0
     if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
     if [[ -n $previous ]]; then
-        point_current "$previous" && systemctl restart "$unit"
-        return
+        point_current "$previous" || return 1
+        if [[ $vhost_replaced == yes ]]; then
+            replace_vhost "$root/$previous/ops/arcspool.nginx" || return 1
+            if [[ $nginx_reloaded == yes ]]; then nginx -t && systemctl reload nginx || return 1; fi
+        fi
+        if [[ $service_start_attempted == yes ]]; then systemctl restart "$unit" || return 1; fi
+        if [[ $client_only == yes ]]; then
+            public_smoke "$new_release" "$legacy" --no-admission "$root/$previous/dist" || return 1
+            if [[ $replace_site == no ]]; then
+                public_smoke "$new_release" "$hostname" --no-admission "$root/$previous/dist" || return 1
+            fi
+            verify_running "$client_pid" "$client_runtime" || return 1
+        fi
+        return 0
     fi
 
     if [[ $service_start_attempted == yes ]]; then systemctl disable --now "$unit" || failed=1; fi
@@ -82,12 +108,26 @@ rollback() {
 }
 
 public_smoke() {
-    local release=$1 delay
+    local release=$1 domain=$2 delay
+    shift 2
     for delay in 0 1 2 4; do
         sleep "$delay"
-        if runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "https://$hostname"; then return 0; fi
+        if runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "https://$domain" "$@"; then return 0; fi
     done
     return 1
+}
+
+main_pid() {
+    systemctl show --property=MainPID --value "$unit"
+}
+
+verify_running() {
+    local expected_pid=$1 expected_dir=$2 pid
+    pid=$(main_pid)
+    if [[ $pid != "$expected_pid" || $(readlink -- "/proc/$pid/cwd") != "$expected_dir" ]]; then
+        printf 'Expected ARC SPOOL process %s running from %s.\n' "$expected_pid" "$expected_dir" >&2
+        return 1
+    fi
 }
 
 activate() {
@@ -114,8 +154,27 @@ activate() {
         [[ $previous =~ ^releases/[a-f0-9]{40}$ && -d $root/$previous ]]
         [[ -L $enabled && $(readlink "$enabled") == "$site" ]]
         cmp "$stage/ops/arcspool.service" "$unit_path"
-        cmp "$stage/ops/arcspool.nginx" "$site"
+        if [[ $client_only == yes ]]; then
+            client_pid=$(main_pid)
+            [[ $client_pid =~ ^[1-9][0-9]*$ ]]
+            client_runtime=$(readlink -- "/proc/$client_pid/cwd")
+            if [[ $client_runtime != "$root/$previous" ]]; then
+                printf 'Existing browser-only update is ahead of the running release. Use a server release to retire it.\n' >&2
+                return 1
+            fi
+            diff -qr "$client_runtime/server" "$stage/server"
+            diff -qr "$client_runtime/shared" "$stage/shared"
+            cmp "$client_runtime/package-lock.json" "$stage/package-lock.json"
+            cmp "$client_runtime/package.json" "$stage/package.json"
+            if ! cmp -s "$stage/ops/arcspool.nginx" "$site"; then
+                cmp "$root/$previous/ops/arcspool.nginx" "$site"
+                replace_site=yes
+            fi
+        else
+            cmp "$stage/ops/arcspool.nginx" "$site"
+        fi
     else
+        if [[ $client_only == yes ]]; then echo 'No running release for client-only activation.' >&2; return 1; fi
         for path in "$root/current" "$site" "$enabled" "$unit_path"; do
             [[ ! -e $path && ! -L $path ]]
         done
@@ -138,23 +197,37 @@ activate() {
         systemctl daemon-reload
     fi
     point_current "releases/$rev"
-    service_start_attempted=yes
-    systemctl restart "$unit"
-    curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 "$local_origin/healthz" >/dev/null
-    pid=$(systemctl show --property=MainPID --value "$unit")
-    if [[ $(readlink -- "/proc/$pid/cwd") != "$release" ]]; then
-        printf 'ARC SPOOL main process is not running from %s.\n' "$release" >&2
-        exit 1
+    if [[ $client_only == yes ]]; then
+        verify_running "$client_pid" "$client_runtime"
+    else
+        service_start_attempted=yes
+        systemctl restart "$unit"
+        pid=$(main_pid)
+        verify_running "$pid" "$release"
     fi
-    runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "$local_origin" --assets-only
+    curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 "$local_origin/healthz" >/dev/null
+    if [[ $client_only != yes ]]; then
+        runuser -u nobody -- /usr/bin/node "$release/ops/smoke.mjs" "$local_origin" --assets-only
+    fi
 
-    if [[ -z $previous ]]; then
-        ln -s -- "$site" "$enabled"
+    if [[ $replace_site == yes ]]; then
+        vhost_replaced=yes
+        replace_vhost "$release/ops/arcspool.nginx"
+    fi
+    if [[ -z $previous ]]; then ln -s -- "$site" "$enabled"; fi
+    if [[ -z $previous || $replace_site == yes ]]; then
         nginx -t
         nginx_reloaded=yes
         systemctl reload nginx
     fi
-    public_smoke "$release"
+    if [[ $client_only == yes ]]; then
+        public_smoke "$release" "$hostname" --no-admission
+        public_smoke "$release" "$legacy" --no-admission
+        verify_running "$client_pid" "$client_runtime"
+    else
+        public_smoke "$release" "$hostname"
+        public_smoke "$release" "$legacy"
+    fi
     if [[ -z $previous ]]; then systemctl enable "$unit"; fi
     trap - EXIT
     printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"
@@ -163,5 +236,6 @@ activate() {
 case "${1:-}" in
     stage) [[ $# == 2 ]]; stage_release "$2" ;;
     activate) [[ $# == 5 ]]; activate "$2" "$3" "$4" "$5" ;;
-    *) printf 'Usage: %s stage COMMIT | activate STAGE_DIR COMMIT UNIT_SHA256 NGINX_SHA256\n' "$0" >&2; exit 2 ;;
+    activate-client) [[ $# == 5 ]]; client_only=yes; activate "$2" "$3" "$4" "$5" ;;
+    *) printf 'Usage: %s stage COMMIT | {activate|activate-client} STAGE_DIR COMMIT UNIT_SHA256 NGINX_SHA256\n' "$0" >&2; exit 2 ;;
 esac

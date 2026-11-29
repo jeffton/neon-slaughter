@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { on } from 'node:events';
+import { request as httpRequest } from 'node:http';
+import { request as httpsRequest } from 'node:https';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import WebSocket from 'ws';
 
 const origin = new URL(process.argv[2]);
-const dist = fileURLToPath(new URL('../dist/', import.meta.url));
+const dist = process.argv[4] ?? fileURLToPath(new URL('../dist/', import.meta.url));
 
 async function verify(path, file) {
     const response = await fetch(new URL(path, origin), {
@@ -31,13 +34,13 @@ async function verifyAssets() {
 async function verifyAdmission() {
     const socket = new URL('/socket', origin);
     socket.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(socket);
+    const ws = new WebSocket(socket, { origin: origin.origin });
     const messages = on(ws, 'message', { signal: AbortSignal.timeout(5000) });
     try {
-        const hello = JSON.parse((await messages.next()).value[0].data);
+        const hello = JSON.parse((await messages.next()).value[0]);
         assert.equal(hello.t, 'hello');
         assert.ok(typeof hello.id === 'string' && hello.id);
-        const state = JSON.parse((await messages.next()).value[0].data);
+        const state = JSON.parse((await messages.next()).value[0]);
         assert.equal(state.t, 'state');
         assert.ok(Number.isInteger(state.tick));
         assert.ok(state.players.some((player) => player.id === hello.id), 'State omitted admitted player');
@@ -47,5 +50,27 @@ async function verifyAdmission() {
     }
 }
 
+async function verifyUpgradeRoute() {
+    const request = origin.protocol === 'https:' ? httpsRequest : httpRequest;
+    await new Promise((resolve, reject) => {
+        const probe = request(new URL('/socket', origin), {
+            signal: AbortSignal.timeout(5000),
+            headers: { Connection: 'Upgrade', Upgrade: 'websocket', Origin: origin.origin },
+        }, async (response) => {
+            try {
+                assert.equal(response.statusCode, 400);
+                const chunks = [];
+                for await (const chunk of response) chunks.push(chunk);
+                assert.equal(Buffer.concat(chunks).toString(), 'Missing or invalid Sec-WebSocket-Key header');
+                resolve();
+            } catch (error) {
+                reject(error);
+            }
+        });
+        probe.on('error', reject).end();
+    });
+}
+
 await verifyAssets();
-if (process.argv[3] !== '--assets-only') await verifyAdmission();
+if (process.argv[3] === '--no-admission') await verifyUpgradeRoute();
+else if (process.argv[3] !== '--assets-only') await verifyAdmission();

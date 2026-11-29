@@ -1,10 +1,10 @@
-# ARC SPOOL deployment
+# BRUISEWORKS deployment
 
-ARC SPOOL is one Node process on `127.0.0.1:3161`. Nginx forwards pages and `/socket` from `https://arcspool.roybot.se`; `/healthz` is loopback only. The hostname resolves to this VPS and uses its existing `roybot.se-wildcard` certificate; no DNS or certificate changes are needed. `arcspool.service` runs as a dynamic user with a read-only filesystem. There is no persistent match state; updating restarts the process and disconnects active matches.
+`https://bruiseworks.roybot.se` is canonical. `https://arcspool.roybot.se` remains a full alias without redirects between names. Both use the existing wildcard DNS and TLS certificate and proxy `/socket` to the same match. The internal `arcspool.service` and `/var/www/arcspool` stay in place. Nginx serves the browser build from `current/dist`; `/healthz` remains loopback only on `127.0.0.1:3161`.
 
 ## Stage the approved commit (no activation)
 
-Run in the ARC SPOOL checkout as the normal user. Staging uses only files tracked in that commit, installs from its lockfile, builds the Vite client and prunes development dependencies using the VPS Node and npm. It does not touch Nginx or systemd.
+Run as the normal user. Staging uses only files tracked in that commit, builds the Vite client and prunes development dependencies. It does not touch Nginx or systemd.
 
 ```bash
 cd /home/roy/github/arcspool
@@ -14,30 +14,21 @@ stage=$(git show "$rev:scripts/deploy-arcspool" | bash -s -- stage "$rev")
 
 ## Activate only after release approval
 
+Use `activate-client` for the BRUISEWORKS rename. It requires `current` to point to the running release and verifies that the running release's server, shared simulation and dependency manifests are unchanged. Activation swaps `current` atomically and gracefully reloads Nginx only if routing changes. It checks the same Node PID and working directory before and after the public probes. The old host keeps its sockets; an existing tab keeps its client code until reloaded, and its hashed assets remain available from the running release. Opening the canonical address starts a distinct browser-origin session in the same match.
+
 ```bash
 set -o pipefail
 unit_sha=$(git show "$rev:ops/arcspool.service" | sha256sum | cut -d' ' -f1)
 nginx_sha=$(git show "$rev:ops/arcspool.nginx" | sha256sum | cut -d' ' -f1)
-git show "$rev:scripts/deploy-arcspool" | sudo bash -s -- activate "$stage" "$rev" "$unit_sha" "$nginx_sha"
+git show "$rev:scripts/deploy-arcspool" | sudo bash -s -- activate-client "$stage" "$rev" "$unit_sha" "$nginx_sha"
 ```
 
-Activation checks the port and paths before first install, copies an immutable-by-service release to `/var/www/arcspool/releases/<COMMIT>`, and switches `current` atomically. It starts the isolated service, checks loopback health and every built file, validates and reloads Nginx on first install, then enables the unit after public verification. The unprivileged public check matches every staged file byte-for-byte, waits for the first WebSocket `hello` and admitted player state, then disconnects without sending gameplay input. The privileged helper and system configuration checksums come from the approved commit, not from the stage directory. Remove the successful stage with `trash -- "$stage"`. Later app-only updates use the same commands with a new commit; changing either installed config requires a separately reviewed host change. No other site or service is restarted.
+Before activation, check both names resolve to the VPS, the wildcard certificate covers both, and no other vhost claims either name. Record `systemctl show -p MainPID arcspool.service`, `readlink /var/www/arcspool/current`, and established loopback connections (`sudo ss -Htn state established '( sport = :3161 )'`). Active matches are not a blocker for `activate-client`. The script validates Nginx before reloading and probes both public names for exact built bytes and a same-origin WSS route. The route probe stops before admission so it cannot affect a match, even at capacity. Remove a successful stage with `trash -- "$stage"`.
 
-A failed update restores the former `current` and restarts it. A failed first activation disables ARC SPOOL and removes only its installed unit and vhost. After a successful rollback, the failed copy is preserved under `/var/www/arcspool/failed/<COMMIT>.<ATTEMPT>/release`; rerun the same activation command to retry that commit. If rollback fails, the script leaves the candidate in place and refuses to overwrite it. Resolve routing manually before moving the candidate aside or retrying.
+Use `activate` for first install or server updates requiring a restart and match reset. On an existing host it requires the staged unit and vhost to match the installed definitions. No other site or service is restarted.
 
-## Restore a previous release
+## Rollback
 
-When no activation is running:
+A failed client-only update restores `current` and the previous vhost if replaced, without restarting the match. It verifies the previous public bytes, WSS route and running PID before quarantining the candidate. A failed server update restores the former `current` and restarts it. A failed first activation removes only its installed unit and vhost. After successful automatic rollback the failed release is kept under `/var/www/arcspool/failed/<COMMIT>.<ATTEMPT>/release`; the same commit can be retried. If rollback fails, inspect routing before retrying.
 
-```bash
-rev=REPLACE_WITH_FULL_PREVIOUS_COMMIT_SHA
-sudo flock /run/lock/arcspool-deploy.lock bash -se -- "$rev" <<'BASH'
-cd /var/www/arcspool
-test -d "releases/$1"
-ln -s "releases/$1" .current-next
-mv -Tf .current-next current
-systemctl restart arcspool.service
-curl --fail --retry 5 --retry-connrefused http://127.0.0.1:3161/healthz
-runuser -u nobody -- /usr/bin/node current/ops/smoke.mjs https://arcspool.roybot.se
-BASH
-```
+For an approved manual rollback of a browser-only update, under `/run/lock/arcspool-deploy.lock` restore the prior `current` atomically. If the target's `ops/arcspool.nginx` differs from the installed `/etc/nginx/sites-available/arcspool.roybot.se`, atomically restore that file as well, run `nginx -t` and reload Nginx. Verify the prior public assets and WSS on the target vhost's names and confirm the Node PID is unchanged. Reverting the rename removes the canonical hostname route, but the legacy hostname and established sockets continue serving the old match.
