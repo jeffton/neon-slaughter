@@ -7,6 +7,7 @@ import {
   updateViewGun,
 } from "./art.js";
 import { createNetwork } from "./network.js";
+import { prepareAvatars } from "./rigs.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
@@ -32,7 +33,7 @@ camera.rotation.order = "YXZ";
 scene.add(camera);
 buildArena(scene);
 const audio = createAudio();
-await Promise.all([finishArena(scene), audio.ready]);
+await Promise.all([finishArena(scene), audio.ready, prepareAvatars()]);
 const gun = createViewGun(camera);
 let redrawMenu = true;
 function setMenuView() {
@@ -253,7 +254,7 @@ function frame(now) {
       const selfHit = me && shot.hit === me.id;
       effects.shot(shot, {
         local: shot.player === net.id,
-        target: selfHit ? undefined : target,
+        target,
         selfHit,
       });
       if (selfHit) {
