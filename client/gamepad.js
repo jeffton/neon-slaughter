@@ -24,6 +24,7 @@ export function bindGamepad() {
   let selected;
   let pads = new Map();
   const heldAfterDisconnect = new Map();
+  const pendingActionMasks = new Map();
   let focused = true;
   let rearm = false;
 
@@ -59,6 +60,16 @@ export function bindGamepad() {
 
   return {
     suspend,
+    clearActions() {
+      pendingActionMasks.clear();
+      for (const pad of navigator.getGamepads?.() ?? []) {
+        if (!pad?.connected) continue;
+        pendingActionMasks.set(pad.index, {
+          id: pad.id,
+          mask: { 4: Number(!!pad.buttons[0]?.pressed), 5: Number(!!pad.buttons[7]?.pressed) },
+        });
+      }
+    },
     poll() {
       if (!focused || document.hidden) {
         suspend();
@@ -72,9 +83,11 @@ export function bindGamepad() {
         const values = readControls(pad);
         const departed = heldAfterDisconnect.get(pad.index);
         const held = departed?.id === pad.id ? departed.signs : [];
+        const actions = pendingActionMasks.get(pad.index);
+        const actionMask = actions?.id === pad.id ? actions.mask : undefined;
         const masked = values.map((value, i) => {
           const sign = Math.sign(value);
-          return rearm || sign === previous?.masked[i] ? sign : 0;
+          return rearm || sign === previous?.masked[i] || sign === actionMask?.[i] ? sign : 0;
         });
         const controls = values.map((value, i) => {
           if (Math.sign(value) !== held[i]) held[i] = 0;
@@ -95,6 +108,7 @@ export function bindGamepad() {
         if (!next.has(index)) heldAfterDisconnect.delete(index);
       }
       rearm = false;
+      pendingActionMasks.clear();
       pads = next;
       if (!pads.has(selected)) selected = undefined;
       if (!pads.get(selected)?.activity) {

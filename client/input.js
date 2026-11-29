@@ -66,7 +66,10 @@ export function createInput(canvas) {
   });
   return {
     clear,
-    clearForRespawn: () => clearInputs(true),
+    clearForRespawn() {
+      clearInputs(true);
+      gamepad.clearActions();
+    },
     rearmGamepad: gamepad.suspend,
     setInvertY(inverted) {
       pitchDirection = inverted ? 1 : -1;
