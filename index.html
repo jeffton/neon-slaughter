@@ -29,7 +29,7 @@
       </footer>
       <div id="touch">
         <div id="stick"><i></i></div>
-        <button id="jump">↑</button><button id="fire">FIRE</button>
+        <button id="jump" aria-label="Jump">↑</button>
       </div>
     </div>
     <div id="overlay">
@@ -39,10 +39,11 @@
         <p>Leave your mark.</p>
         <button id="mute" aria-pressed="false">SOUND ON</button
         ><button id="start" disabled>LOADING THE EXCHANGE</button
-        ><small
+        ><small class="desktop-hint"
           >WASD MOVE &nbsp; / &nbsp; MOUSE AIM &nbsp; / &nbsp; CLICK FIRE &nbsp;
           / &nbsp; SPACE JUMP</small
         >
+        <small class="touch-hint">TAP TO FIRE · SWIPE RIGHT SIDE TO AIM</small>
         <p id="startup-error" role="alert" hidden></p>
       </div>
     </div>

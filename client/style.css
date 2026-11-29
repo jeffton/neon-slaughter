@@ -172,35 +172,16 @@ button {
   border-radius: 50%;
   background: #ffbb59aa;
 }
-#fire {
-  bottom: 38px;
-  right: 28px;
-  width: 85px;
-  height: 85px;
-  font-weight: 900;
-}
 #jump {
-  bottom: 140px;
-  right: 40px;
-  width: 48px;
-  height: 48px;
+  bottom: max(32px, env(safe-area-inset-bottom));
+  right: max(28px, env(safe-area-inset-right));
+  width: 52px;
+  height: 52px;
   font-size: 24px;
 }
-@media (pointer: coarse) {
-  #touch {
-    display: block;
-  }
-  .intro small {
-    display: none;
-  }
-  footer {
-    padding-bottom: 140px;
-  }
-  #hud {
-    padding: 20px;
-  }
+.touch-hint {
+  display: none;
 }
-
 #crosshair.hit,
 #crosshair.kill {
   animation: hit 0.25s ease-out;
@@ -223,26 +204,37 @@ button {
   #game canvas {
     touch-action: none;
   }
+  #touch,
+  .touch-hint {
+    display: block;
+  }
+  .desktop-hint {
+    display: none;
+  }
+  #hud {
+    padding: max(20px, env(safe-area-inset-top))
+      max(20px, env(safe-area-inset-right))
+      max(20px, env(safe-area-inset-bottom))
+      max(20px, env(safe-area-inset-left));
+  }
   footer {
     position: absolute;
-    left: 20px;
-    right: 20px;
-    bottom: 190px;
-    padding: 0;
+    bottom: max(165px, calc(env(safe-area-inset-bottom) + 150px));
+    left: max(20px, env(safe-area-inset-left));
   }
   footer strong {
     font-size: 27px;
   }
-  #jump {
-    bottom: 140px;
-    right: 40px;
+  footer .weapon {
+    position: fixed;
+    top: 65px;
+    right: max(20px, env(safe-area-inset-right));
   }
 }
 @media (pointer: coarse) and (orientation: landscape) {
   footer {
-    bottom: 20px;
-    left: 170px;
-    right: 150px;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    left: max(135px, calc(env(safe-area-inset-left) + 115px));
   }
   footer strong {
     font-size: 22px;
@@ -250,50 +242,16 @@ button {
   #stick {
     width: 95px;
     height: 95px;
-    bottom: 12px;
-    left: 15px;
+    bottom: max(12px, env(safe-area-inset-bottom));
+    left: max(15px, env(safe-area-inset-left));
   }
   #stick i {
     left: 33px;
     top: 33px;
   }
-  #fire {
-    width: 70px;
-    height: 70px;
-    bottom: 15px;
-    right: 15px;
-  }
   #jump {
-    bottom: 95px;
-    right: 25px;
-  }
-}
-
-@media (pointer: coarse) {
-  #hud {
-    padding: max(20px, env(safe-area-inset-top))
-      max(20px, env(safe-area-inset-right))
-      max(20px, env(safe-area-inset-bottom))
-      max(20px, env(safe-area-inset-left));
-  }
-  footer .weapon {
-    position: fixed;
-    top: 65px;
+    bottom: max(15px, env(safe-area-inset-bottom));
     right: max(20px, env(safe-area-inset-right));
-  }
-  #fire {
-    right: max(28px, env(safe-area-inset-right));
-  }
-  #jump {
-    right: max(40px, env(safe-area-inset-right));
-  }
-}
-@media (pointer: coarse) and (orientation: landscape) {
-  #fire {
-    right: max(15px, env(safe-area-inset-right));
-  }
-  #jump {
-    right: max(25px, env(safe-area-inset-right));
   }
 }
 #crosshair.hit,

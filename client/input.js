@@ -1,3 +1,5 @@
+import { bindTouch } from "./touch.js";
+
 export function createInput(canvas) {
   const keys = new Set();
   let yaw = 0,
@@ -8,8 +10,7 @@ export function createInput(canvas) {
     jumpPulse = false,
     active = false,
     tx = 0,
-    tz = 0,
-    look = null;
+    tz = 0;
   addEventListener("keydown", (e) => {
     if (!document.querySelector("#overlay").classList.contains("hidden"))
       return;
@@ -21,11 +22,6 @@ export function createInput(canvas) {
     }
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
-  addEventListener("blur", () => {
-    keys.clear();
-    fire = false;
-    tx = tz = 0;
-  });
   addEventListener("mousemove", (e) => {
     if (document.pointerLockElement === canvas) {
       yaw -= e.movementX * 0.0025;
@@ -39,86 +35,29 @@ export function createInput(canvas) {
     }
   });
   addEventListener("mouseup", () => (fire = false));
-  const stick = document.querySelector("#stick"),
-    knob = stick.querySelector("i");
-  function moveStick(e) {
-    const r = stick.getBoundingClientRect(),
-      dx = (e.clientX - r.left - r.width / 2) / (r.width / 2),
-      dy = (e.clientY - r.top - r.height / 2) / (r.height / 2),
-      n = Math.max(1, Math.hypot(dx, dy));
-    tx = dx / n;
-    tz = -dy / n;
-    knob.style.transform = `translate(${tx * 40}px,${-tz * 40}px)`;
+  const clearTouch = bindTouch(canvas, {
+    aim(dx, dy) {
+      yaw -= dx * 0.006;
+      pitch = Math.max(-1.45, Math.min(1.45, pitch - dy * 0.006));
+    },
+    shoot() { firePulse = true; },
+    move(x, z) { tx = x; tz = z; },
+    jump(down) {
+      jump = down;
+      if (down) jumpPulse = true;
+    },
+  });
+  function clear() {
+    clearTouch();
+    keys.clear();
+    jump = fire = jumpPulse = firePulse = false;
   }
-  stick.addEventListener("pointerdown", (e) => {
-    stick.setPointerCapture(e.pointerId);
-    moveStick(e);
-  });
-  stick.addEventListener("pointermove", (e) => {
-    if (stick.hasPointerCapture(e.pointerId)) moveStick(e);
-  });
-  function releaseStick() {
-    tx = tz = 0;
-    knob.style.transform = "";
-  }
-  stick.addEventListener("pointerup", releaseStick);
-  stick.addEventListener("pointercancel", releaseStick);
-  stick.addEventListener("lostpointercapture", releaseStick);
-  for (const [id, fn] of [
-    [
-      "fire",
-      (v) => {
-        fire = v;
-        if (v) firePulse = true;
-      },
-    ],
-    [
-      "jump",
-      (v) => {
-        jump = v;
-        if (v) jumpPulse = true;
-      },
-    ],
-  ]) {
-    const el = document.getElementById(id);
-    el.addEventListener("pointerdown", (e) => {
-      el.setPointerCapture(e.pointerId);
-      fn(true);
-    });
-    el.addEventListener("pointerup", () => fn(false));
-    el.addEventListener("pointercancel", () => fn(false));
-  }
-  canvas.addEventListener("pointerdown", (e) => {
-    if (e.pointerType === "touch" && e.clientX > innerWidth / 2)
-      look = { id: e.pointerId, x: e.clientX, y: e.clientY };
-  });
-  addEventListener("pointermove", (e) => {
-    if (look?.id === e.pointerId) {
-      yaw -= (e.clientX - look.x) * 0.006;
-      pitch = Math.max(
-        -1.45,
-        Math.min(1.45, pitch - (e.clientY - look.y) * 0.006),
-      );
-      look.x = e.clientX;
-      look.y = e.clientY;
-    }
-  });
-  addEventListener("pointerup", (e) => {
-    if (look?.id === e.pointerId) look = null;
-  });
-  addEventListener("pointercancel", (e) => {
-    if (look?.id === e.pointerId) look = null;
+  addEventListener("blur", clear);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) clear();
   });
   return {
-    clear() {
-      keys.clear();
-      fire = false;
-      jump = false;
-      firePulse = jumpPulse = false;
-      tx = tz = 0;
-      look = null;
-      knob.style.transform = "";
-    },
+    clear,
     setAngles(y, p) {
       yaw = y;
       pitch = p;

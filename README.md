@@ -20,7 +20,7 @@ The shared VPS runs one arena with 64 player seats. Measured p99 simulation tick
 | --- | --- | --- | --- |
 | Mouse and keyboard | WASD and mouse | Primary button | Space |
 | Controller | Left and right sticks | Right trigger | South face button |
-| Touch | Left stick and drag on right side | Fire pad | Jump pad |
+| Touch | Left stick and drag on right side | Tap the play area | Jump pad |
 
 Walk over a lit weapon pad to equip its tool. New lives start with the Stitch. The server chooses each spawn and resolves all damage, deaths and pickup races.
 
