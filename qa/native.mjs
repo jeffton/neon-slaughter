@@ -12,13 +12,23 @@ import { createArcServer } from '../server/main.js';
 import { distance, openClient, startFault, until } from './browser.mjs';
 import { controller, desktop } from './controls.mjs';
 import { mobile, touchCombat } from './touch.mjs';
+import { runVisuals, score } from './visual.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const dir = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results', 'native'));
 const dist = resolve(process.env.QA_DIST ?? join(dir, 'dist'));
 const clients = [];
 const servers = [];
-const results = { git: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), screenshots: [] };
+const results = {
+  git: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(),
+  mode: {
+    branded: Boolean(process.env.QA_BRUISEWORKS), video: Boolean(process.env.QA_VIDEO),
+    visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
+    weapon: process.env.QA_WEAPON, touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
+    artOnly: Boolean(process.env.QA_ART_ONLY), combatOnly: Boolean(process.env.QA_COMBAT_ONLY),
+  },
+  screenshots: [],
+};
 const desk = { width: 960, height: 540 };
 const phone = { width: 390, height: 640 };
 let stage = 'build and launch';
@@ -146,6 +156,7 @@ async function runDefaultMatch() {
     b.id !== oldId && a.player(b.id) && b.player() && b.player(a.id) && !b.player(oldId));
   assert.equal(b.player().kills, 0);
   assert.equal(b.player().deaths, 0);
+  await score(b.page, 0, 0);
   results.net = { delayMsEachDirection: fault.delay, dropped: fault.dropped, initialAck: ack, restoredAck: sent,
     oldId, reconnectedId: b.id, impairedMeters };
   stage = 'Escape leaves the match / remaining peer regains bots';
@@ -235,6 +246,16 @@ async function runCombatMatch() {
   const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns: fixedSpawns } }));
   const a = await client(origin, 'combat-a', desk);
   const b = await client(origin, 'combat-b', phone, true);
+  if (process.env.QA_BRUISEWORKS) await a.page.addInitScript(() => {
+    window.nativePadDigits = [];
+    const original = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (value, ...args) {
+      if (/^\d+$/.test(String(value)) && this.canvas.width === 128 && this.canvas.height === 64) {
+        window.nativePadDigits.push(value);
+      }
+      return original.call(this, value, ...args);
+    };
+  });
   stage = 'fixed spawn lane / real pickup, shot and two-peer score';
   await b.page.goto(origin);
   await b.pad(undefined, { 9: 1 });
@@ -269,8 +290,7 @@ async function runCombatMatch() {
     return score >= 1 && b.player(a.id).kills === score && b.player().deaths === score &&
       b.player().life > victimLife && b.player().hp === 100 && score;
   });
-  await a.page.waitForFunction(count => Number(document.querySelector('#score').textContent.trim().split(/\s+/)[0]) === count, kills);
-  await b.page.waitForFunction(count => Number(document.querySelector('#score').textContent.trim().split(/\s+/)[0]) === -count, kills);
+  await Promise.all([score(a.page, kills, 0), score(b.page, 0, kills)]);
   await capture(a, 'combat-frag');
   await capture(b, 'combat-respawn');
   if (effectsRange) {
@@ -281,10 +301,18 @@ async function runCombatMatch() {
   await a.page.keyboard.down(first.z < -10 ? 'w' : 's');
   await until('shooter vacates inbound pad', () => Math.abs(a.player().z + 10) > 1.2);
   await a.page.keyboard.up(first.z < -10 ? 'w' : 's');
+  if (process.env.QA_BRUISEWORKS) {
+    assert.equal(a.last.pickups.find(p => p.id === 'inbound').active, false);
+    await capture(a, 'pad-spent');
+  }
   const restored = await until('inbound respawns at advertised match time', () => {
     return a.last.pickups.find(p => p.id === 'inbound').active && a.last.time;
   }, 16_000);
   assert.ok(restored >= taken.readyAt, 'pickup did not respawn early');
+  if (process.env.QA_BRUISEWORKS) {
+    assert.deepEqual(await a.page.evaluate(() => window.nativePadDigits), []);
+    await capture(a, 'pad-restored');
+  }
   const respawn = b.player();
   const respawnSpawn = fixedSpawns.find(spawn => distance(respawn, spawn) < 0.05);
   assert.ok(respawnSpawn, 'victim landed at a known respawn point');
@@ -316,7 +344,10 @@ try {
   const { gpu } = await cdp.send('SystemInfo.getInfo');
   results.renderer = gpu.auxAttributes?.glRenderer;
   await cdp.detach();
-  if (process.env.QA_ART_ONLY) await runArt();
+  if (process.env.QA_VISUALS) {
+    stage = 'native game art, hit perspectives, weapons and audio';
+    results.visuals = await runVisuals({ createOrigin, client, capture });
+  } else if (process.env.QA_ART_ONLY) await runArt();
   else if (process.env.QA_COMBAT_ONLY || process.env.QA_EFFECTS_RANGE) await runCombatMatch();
   else if (process.env.QA_TOUCH_COMBAT_ONLY) await runTouchCombat();
   else {
