@@ -348,7 +348,9 @@ button {
 }
 
 #overlay {
-  place-items: center start;
+  align-items: safe center;
+  justify-items: start;
+  overflow-y: auto;
   background: linear-gradient(
     90deg,
     #070c18f2 0%,

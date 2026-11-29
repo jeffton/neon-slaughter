@@ -23,6 +23,10 @@ async function verify(path, file) {
             assert.equal(response.headers.get('x-bruiseworks-route'), route === 'bruiseworks' ? 'current' : null);
         }
     }
+    if (path === '/manifest.webmanifest') {
+        assert.match(response.headers.get('content-type'), /^application\/manifest\+json(?:;|$)/);
+        assert.equal(response.headers.get('cache-control'), 'no-cache');
+    }
     const content = Buffer.from(await response.arrayBuffer());
     assert.equal(Buffer.compare(content, await readFile(file)), 0, `Byte mismatch at ${path}`);
 }
