@@ -18,6 +18,9 @@ service_start_attempted=no
 nginx_reloaded=no
 vhost_replaced=no
 client_only=no
+runtime_update=no
+runtime_changed=no
+gated_vhost=''
 client_pid=''
 client_runtime=''
 replace_site=no
@@ -72,6 +75,61 @@ replace_vhost() {
     return "$status"
 }
 
+reload_vhost() {
+    replace_vhost "$1" && nginx -t && systemctl reload nginx
+}
+
+pause_vhost() {
+    awk '
+        /^    location = \/socket \{$/ {
+            print "    location = /socket {\n        add_header X-Arcspool-Admission paused always;\n        return 503;\n    }"
+            skip=1; replaced++; next
+        }
+        skip && /^    }$/ { skip=0; next }
+        !skip { print }
+        END { if (replaced != 1 || skip) exit 1 }
+    ' "$1" > "$gated_vhost" && reload_vhost "$gated_vhost"
+}
+
+pin_runtime() {
+    local directory=$1 drop_in=$unit_path.d next
+    install -d -m 0755 "$drop_in" || return 1
+    next=$(mktemp "$drop_in/.release.XXXXXXXX") || return 1
+    if ! printf '[Service]\nWorkingDirectory=%s\n' "$directory" > "$next" ||
+        ! chmod 0644 "$next" || ! mv -Tf -- "$next" "$drop_in/50-release.conf"; then
+        unlink "$next"
+        return 1
+    fi
+    systemctl daemon-reload && [[ $(systemctl show -p WorkingDirectory --value "$unit") == "$directory" ]]
+}
+
+restart_runtime() {
+    local directory=$1 pid
+    pin_runtime "$directory" && systemctl restart "$unit" || return 1
+    curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 "$local_origin/healthz" >/dev/null || return 1
+    pid=$(main_pid) || return 1
+    verify_running "$pid" "$directory" &&
+        runuser -u nobody -- /usr/bin/node "$new_release/ops/smoke.mjs" "$local_origin" --upgrade-only
+}
+
+restore_runtime() {
+    local old_release=$root/$previous domain
+    if [[ $runtime_changed == yes ]]; then
+        pause_vhost "$old_release/ops/arcspool.nginx" || return 1
+        if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
+        point_current "$previous" && restart_runtime "$client_runtime" || return 1
+    fi
+    if [[ $vhost_replaced == yes ]]; then reload_vhost "$old_release/ops/arcspool.nginx" || return 1; fi
+    if [[ $runtime_changed == no ]]; then verify_running "$client_pid" "$client_runtime" || return 1; fi
+    for domain in "${prior_hosts[@]}"; do
+        public_smoke "$new_release" "$domain" --no-admission "$old_release/dist" "$prior_route" || return 1
+    done
+}
+
+finish_runtime() {
+    if [[ -n $gated_vhost ]]; then unlink "$gated_vhost"; fi
+}
+
 restore_routing() {
     local failed=0 domain
     if [[ -L $root/.current-next ]]; then unlink "$root/.current-next" || return 1; fi
@@ -115,7 +173,14 @@ rollback() {
     trap - EXIT
     if [[ $routing_changed == yes ]]; then
         printf 'Activation failed; restoring previous ARC SPOOL routing.\n' >&2
-        if ! restore_routing; then
+        if [[ $runtime_update == yes ]]; then
+            if ! restore_runtime; then
+                finish_runtime || echo 'Check temporary ARC SPOOL gate files before retrying.' >&2
+                printf 'Runtime rollback did not complete; inspect live routing and %s.\n' "$new_release" >&2
+                exit "$status"
+            fi
+            finish_runtime || echo 'Check temporary ARC SPOOL gate files before retrying.' >&2
+        elif ! restore_routing; then
             printf 'Rollback failed; leaving %s in place for manual recovery.\n' "$new_release" >&2
             exit "$status"
         fi
@@ -149,6 +214,30 @@ verify_running() {
     fi
 }
 
+activate_runtime() {
+    local release=$1 old_release=$root/$previous domain
+    routing_changed=yes
+    gated_vhost=$(mktemp "$root/.admission.XXXXXXXX")
+    vhost_replaced=yes
+    pause_vhost "$old_release/ops/arcspool.nginx"
+    for domain in "${prior_hosts[@]}"; do
+        public_smoke "$release" "$domain" --gated "$old_release/dist" "$prior_route"
+    done
+    verify_running "$client_pid" "$client_runtime"
+    runtime_changed=yes
+    restart_runtime "$release"
+    point_current "releases/${release##*/}"
+    pause_vhost "$release/ops/arcspool.nginx"
+    for domain in "${public_hosts[@]}"; do
+        public_smoke "$release" "$domain" --gated "$release/dist" neonslaughter
+    done
+    reload_vhost "$release/ops/arcspool.nginx"
+    for domain in "${public_hosts[@]}"; do
+        public_smoke "$release" "$domain" --no-admission "$release/dist" neonslaughter
+    done
+    finish_runtime
+}
+
 activate() {
     local stage rev release path unit_digest site_digest pid domain
     [[ $EUID == 0 ]] || { echo 'Run activate with sudo.' >&2; exit 1; }
@@ -173,7 +262,11 @@ activate() {
         [[ $previous =~ ^releases/[a-f0-9]{40}$ && -d $root/$previous ]]
         [[ -L $enabled && $(readlink "$enabled") == "$site" ]]
         cmp "$stage/ops/arcspool.service" "$unit_path"
-        if [[ $client_only == yes ]]; then
+        if [[ $client_only == no && $runtime_update == no ]]; then
+            echo 'Existing installations require activate-client or activate-runtime.' >&2
+            return 1
+        fi
+        if [[ $client_only == yes || $runtime_update == yes ]]; then
             client_pid=$(main_pid)
             [[ $client_pid =~ ^[1-9][0-9]*$ ]]
             client_runtime=$(readlink -- "/proc/$client_pid/cwd")
@@ -199,11 +292,29 @@ activate() {
             cmp "$stage/ops/arcspool.nginx" "$site"
         fi
     else
-        if [[ $client_only == yes ]]; then echo 'No running release for client-only activation.' >&2; return 1; fi
+        if [[ $client_only == yes || $runtime_update == yes ]]; then
+            echo 'No running release to update.' >&2
+            return 1
+        fi
         for path in "$root/current" "$site" "$enabled" "$unit_path"; do
             [[ ! -e $path && ! -L $path ]]
         done
         [[ -z $(ss -Hltn 'sport = :3161') ]] || { echo 'Port 3161 is already occupied.' >&2; exit 1; }
+    fi
+
+    if [[ $runtime_update == yes ]]; then
+        local bind config
+        cmp "$root/$previous/ops/arcspool.nginx" "$site"
+        bind=$(ss -Hltn '( sport = :3161 )')
+        if [[ $(awk '{print $4}' <<<"$bind") != 127.0.0.1:3161 ]]; then
+            echo 'ARC SPOOL must listen only on 127.0.0.1:3161 before runtime activation.' >&2
+            return 1
+        fi
+        config=$(nginx -T)
+        if awk '$1 == "worker_shutdown_timeout" && $2 !~ /^0(ms|s)?;$/ { found=1 } END { exit !found }' <<<"$config"; then
+            echo 'A finite Nginx worker shutdown timeout could disconnect unrelated sessions.' >&2
+            return 1
+        fi
     fi
 
     install -d -m 0755 "$root" "$root/releases"
@@ -227,6 +338,16 @@ activate() {
     fi
     check_assets "$release" compare
     check_assets "$release" retain
+
+    if [[ $runtime_update == yes ]]; then
+        printf 'Incumbent runtime: %s; static: %s\n' "$client_runtime" "$previous"
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        activate_runtime "$release"
+        trap - EXIT INT TERM
+        printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"
+        return 0
+    fi
 
     routing_changed=yes
     if [[ -z $previous ]]; then
@@ -275,5 +396,6 @@ case "${1:-}" in
     stage) [[ $# == 2 ]]; stage_release "$2" ;;
     activate) [[ $# == 5 ]]; activate "$2" "$3" "$4" "$5" ;;
     activate-client) [[ $# == 5 ]]; client_only=yes; activate "$2" "$3" "$4" "$5" ;;
-    *) printf 'Usage: %s stage COMMIT | {activate|activate-client} STAGE_DIR COMMIT UNIT_SHA256 NGINX_SHA256\n' "$0" >&2; exit 2 ;;
+    activate-runtime) [[ $# == 5 ]]; runtime_update=yes; activate "$2" "$3" "$4" "$5" ;;
+    *) printf 'Usage: %s stage COMMIT | {activate|activate-client|activate-runtime} STAGE_DIR COMMIT UNIT_SHA256 NGINX_SHA256\n' "$0" >&2; exit 2 ;;
 esac

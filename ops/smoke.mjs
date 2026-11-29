@@ -78,6 +78,20 @@ async function verifyUpgradeRoute() {
     });
 }
 
-await verifyAssets();
-if (process.argv[3] === '--no-admission') await verifyUpgradeRoute();
-else if (process.argv[3] !== '--assets-only') await verifyAdmission();
+async function verifyPaused() {
+    const response = await fetch(new URL('/socket', origin), {
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get('x-arcspool-admission'), 'paused');
+    await response.body.cancel();
+}
+
+if (process.argv[3] === '--upgrade-only') {
+    await verifyUpgradeRoute();
+} else {
+    await verifyAssets();
+    if (process.argv[3] === '--gated') await verifyPaused();
+    else if (process.argv[3] === '--no-admission') await verifyUpgradeRoute();
+    else if (process.argv[3] !== '--assets-only') await verifyAdmission();
+}
