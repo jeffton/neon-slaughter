@@ -53,7 +53,8 @@ async function run(kind) {
       return shot;
     }
     await fire(false);
-    await touch('touchStart', 1, sx, sy - 31);
+    await touch('touchStart', 1, sx, sy);
+    await touch('touchMove', 1, sx, sy - 38);
     await until('walking touch pressed into wall', () => victim.inputs.at(-1).z > 0.55);
     await touch('touchStart', 2, 240, 280);
 
@@ -65,7 +66,7 @@ async function run(kind) {
     const dead = victim.player();
     const first = victim.snapshots.find(state => state.players.some(p => p.id === victim.id && p.respawnAt));
     assert.ok(dead.respawnAt - first.tick >= 12 && dead.respawnAt - first.tick <= 14);
-    if (kind === 'redirect') await touch('touchMove', 1, sx + 31, sy);
+    if (kind === 'redirect') await touch('touchMove', 1, sx + 38, sy);
     if (kind === 'release') await touch('touchEnd', 1);
     await touch('touchMove', 2, 266, 294);
     await touch('touchEnd', 2);
