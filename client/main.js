@@ -55,7 +55,7 @@ let net,
   lastFire = 0,
   lastLife,
   lastDeaths,
-  lastPose,
+  previousPlayers = [],
   authoritativeLife,
   gamepadStartHeld = false;
 let weapon = "stitch";
@@ -76,7 +76,7 @@ function disconnect() {
   setMenuView();
   effects.reset();
   wounds.clear();
-  lastPose = undefined;
+  previousPlayers = [];
   audio.suspend();
   input.clear();
   document.exitPointerLock?.();
@@ -104,7 +104,7 @@ function enter(pointer = true) {
           input.clear();
           effects.reset();
           wounds.clear();
-          lastPose = undefined;
+          previousPlayers = [];
           seen.clear();
           remoteShots.clear();
           for (const obj of avatars.values()) scene.remove(obj);
@@ -200,6 +200,7 @@ function frame(now) {
   const state = net?.sample();
   if (state) {
     const me = state.players.find((p) => p.id === net.id);
+    const lastPose = previousPlayers.find((p) => p.id === net.id);
     if (me) {
       gun.visible = true;
       if (lastLife !== undefined && me.deaths > lastDeaths) {
@@ -249,11 +250,11 @@ function frame(now) {
       if (seen.has(shot.id)) continue;
       seen.add(shot.id);
       if (seen.size > 1000) seen.delete(seen.values().next().value);
-      const target = shot.hit && state.players.find((p) => p.id === shot.hit);
+      const target = shot.hit && (shot.kill ? previousPlayers : state.players).find((p) => p.id === shot.hit);
       const selfHit = me && shot.hit === me.id;
       effects.shot(shot, {
         local: shot.player === net.id,
-        target: !selfHit && !shot.kill ? target : undefined,
+        target: selfHit ? undefined : target,
         selfHit,
       });
       if (selfHit) {
@@ -301,7 +302,7 @@ function frame(now) {
       void crosshair.offsetWidth;
       crosshair.classList.add(kill ? "kill" : "hit");
     }
-    if (me) lastPose = { x: me.x, z: me.z, hp: me.hp };
+    previousPlayers = state.players;
     effects.update(state, dt, now / 1000);
   }
   if (!state)
