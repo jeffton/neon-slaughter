@@ -35,17 +35,18 @@ function readFixtures(scene) {
       mesh.getMatrixAt(i, matrix);
       bound.copy(mesh.geometry.boundingBox).applyMatrix4(matrix.premultiply(mesh.matrixWorld));
       const { min: a, max: b } = bound;
-      const width = Math.max(b.x - a.x, b.z - a.z);
-      if (width < 0.45 || b.y - a.y > 0.32) continue;
+      const size = Math.max(b.x - a.x, b.y - a.y, b.z - a.z);
+      if (size < 0.45) continue;
       const { r, g, b: blue } = mesh.material.color;
-      const cold = Math.max(blue, g) > r;
-      putFixture(fixtures, [a.x, a.y, a.z, b.x, b.y, b.z], cold ? 0x2bdeff : 0xffa34d,
-        width > 5 ? 4.1 : 3.6, width > 5 ? 0.58 : 0.66);
+      if (size <= 30 && Math.min(r, g, blue) > 0.45) continue;
+      const lilac = blue > g && r > g;
+      const color = lilac ? 0xba43ff : Math.max(blue, g) > r ? 0x12d4ff : 0xffac66;
+      const scanner = size > 30;
+      putFixture(fixtures, [a.x, a.y, a.z, b.x, b.y, b.z], color,
+        scanner ? 3.4 : size > 5 ? 4.55 : 3.65, scanner ? 0.18 : size > 5 ? 0.67 : 0.64);
     }
   });
-  putFixture(fixtures, [-2.5, 5.6, -1.5, 2.5, 5.6, 1.5], 0xff8334, 9.2, 0.65);
-  putFixture(fixtures, [-18, 5, -12, -16.5, 5, 12], 0xff682b, 8.5, 0.47);
-  putFixture(fixtures, [16.5, 5, -12, 18, 5, 12], 0x1ca7e4, 9.3, 0.48);
+  putFixture(fixtures, [-2.55, 6.65, -0.8, 2.55, 6.65, 0.8], 0x3ae4ff, 6.2, 0.53);
   return fixtures;
 }
 

@@ -4,10 +4,16 @@ export { createAvatar, createPickup, createViewGun, updateAvatar, updateViewGun 
 
 const amber = 0xffaa49,
   icy = 0x70f4f4,
-  ink = 0xf54753;
+  ink = 0xf54753,
+  plasma = 0x34eafa,
+  orchid = 0xca71ff,
+  frost = 0xc0ffff;
+const seal = 0x273149, cast = 0x34405d;
 const cube = new T.BoxGeometry(),
   pipe = new T.CylinderGeometry(0.5, 0.5, 1, 20),
-  ring = new T.TorusGeometry(1, 0.08, 8, 56);
+  ring = new T.TorusGeometry(1, 0.08, 8, 56),
+  filament = new T.TorusGeometry(1, 0.018, 6, 56),
+  panel = new T.PlaneGeometry();
 const paints = new Map();
 function paint(color, lit = false) {
   const key = `${color}/${lit}`;
@@ -38,14 +44,93 @@ function batches(scene) {
   }
   return { add, flush };
 }
+function beamAir(scene, scanlines) {
+  const surface = new T.ShaderMaterial({
+    uniforms: { cyan: { value: new T.Color(plasma) }, violet: { value: new T.Color(orchid) } },
+    vertexShader: `
+      varying vec3 beamNormal, beamEye;
+      varying vec2 beamUV;
+      varying float hue;
+      void main() {
+        vec4 positionVS = modelViewMatrix * instanceMatrix * vec4(position, 1.);
+        beamEye = -positionVS.xyz;
+        beamNormal = mat3(modelViewMatrix * instanceMatrix) * normal;
+        beamUV = uv;
+        hue = float(gl_InstanceID % 2);
+        gl_Position = projectionMatrix * positionVS;
+      }`,
+    fragmentShader: `
+      uniform vec3 cyan, violet;
+      varying vec3 beamNormal, beamEye;
+      varying vec2 beamUV;
+      varying float hue;
+      void main() {
+        float rim = max(dot(normalize(beamNormal), normalize(beamEye)), 0.);
+        float energy = rim * rim;
+        float envelope = smoothstep(0., .08, beamUV.y) * (1. - smoothstep(.92, 1., beamUV.y));
+        gl_FragColor = vec4(mix(cyan, violet, hue), .22 * energy * envelope);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  });
+  const air = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 12, 1, true), surface, scanlines.length);
+  const temp = new T.Object3D();
+  temp.rotation.z = Math.PI / 2;
+  scanlines.forEach(({ y, z }, i) => {
+    temp.position.set(0, y, z);
+    temp.scale.set(0.36, 37.8, 0.36);
+    temp.updateMatrix();
+    air.setMatrixAt(i, temp.matrix);
+  });
+  air.computeBoundingSphere();
+  scene.add(air);
+}
+
+function lightGuides(scene, guides) {
+  const material = new T.ShaderMaterial({
+    vertexShader: `
+      varying vec2 guideUV;
+      varying float hue;
+      void main() {
+        guideUV = uv;
+        hue = instanceMatrix[3].x < 0. ? 1. : 0.;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.);
+      }`,
+    fragmentShader: `
+      varying vec2 guideUV;
+      varying float hue;
+      void main() {
+        float feather = max(1. - abs(guideUV.y * 2. - 1.), 0.);
+        float width = fwidth(guideUV.y);
+        float ends = smoothstep(0., .02, guideUV.x) * (1. - smoothstep(.98, 1., guideUV.x));
+        float alpha = ends * feather * feather * feather * (1. - smoothstep(.04, .33, width));
+        vec3 color = mix(vec3(.022, .65, 1.), vec3(.48, .095, 1.), hue);
+        gl_FragColor = vec4(color, alpha * .25);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, blending: T.AdditiveBlending,
+  });
+  const mesh = new T.InstancedMesh(panel, material, guides.length);
+  const temp = new T.Object3D();
+  guides.forEach(([x, y, z, w, h, rx, ry, rz], i) => {
+    temp.position.set(x, y, z);
+    temp.scale.set(w, h, 1);
+    temp.rotation.set(rx, ry, rz, 'YXZ');
+    temp.updateMatrix();
+    mesh.setMatrixAt(i, temp.matrix);
+  });
+  mesh.computeBoundingSphere();
+  scene.add(mesh);
+}
+
 function factoryPrint(scene, z, reverse) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 512;
   const c = canvas.getContext('2d');
-  const ink = '#2e2235', paper = '#e6b780', shade = '#b98468';
-  const machine = reverse ? '#447467' : '#ab4f43';
-  const bright = reverse ? '#a9c490' : '#e38c57';
+  const ink = '#11172d', paper = '#20213c', shade = '#362d5c';
+  const machine = reverse ? '#2d6a83' : '#5b427e';
+  const bright = reverse ? '#76e7fb' : '#ad92ed';
   function shape(color, points, stroke = 0) {
     c.beginPath();
     points.forEach(([x, y], i) => i ? c.lineTo(x, y) : c.moveTo(x, y));
@@ -77,7 +162,7 @@ function factoryPrint(scene, z, reverse) {
   }
   c.fillStyle = paper;
   c.fillRect(0, 0, 1024, 512);
-  disk(574, 254, 203, '#f7cc94');
+  disk(574, 254, 203, '#343d62');
   shape(shade, [[18, 377], [194, 305], [194, 277], [365, 277], [365, 344], [483, 344], [483, 398],
     [628, 398], [628, 364], [740, 364], [740, 277], [882, 277], [882, 347], [1007, 347], [1007, 500], [18, 500]]);
   shape(ink, [[18, 465], [220, 412], [415, 412], [584, 466], [752, 403], [1008, 403], [1008, 500], [18, 500]]);
@@ -129,37 +214,38 @@ function lightPool(scene, x, y, z, radius, color, opacity) {
 export function buildArena(scene, { textureMaps = true } = {}) {
   scene.background = new T.Color(0x211c35);
   scene.fog = new T.FogExp2(0x292139, 0.015);
-  scene.add(new T.HemisphereLight(0xffe3df, 0x8573aa, 1.55));
-  const key = new T.DirectionalLight(0xffca9a, 1.65);
+  scene.add(new T.HemisphereLight(0xe3e9ff, 0x8b79b7, 1.50));
+  const key = new T.DirectionalLight(0xf0ddff, 1.55);
   key.position.set(-10, 20, 11.6);
   scene.add(key);
-  const rim = new T.DirectionalLight(0xa9ddff, 0.95);
+  const rim = new T.DirectionalLight(0x55ceff, 1.10);
   rim.position.set(14, 10, 6);
   scene.add(rim);
   const { add, flush } = batches(scene);
+  const guides = [];
   const bar = (color, ...args) => add(cube, color, ...args);
   const glow = (color, x, y, z, w, h, d) => add(cube, color, x, y, z, w, h, d, 0, 0, 0, true);
-  const steel = 0x847b77,
-    beam = 0x4f434c,
-    copper = 0xc26c4e,
-    creamMetal = 0xd6b48a;
+  const steel = cast,
+    beam = seal,
+    copper = 0x524475,
+    creamMetal = 0x687e9c;
   const palette = {
     floor: beam,
-    wall: 0x82777c,
-    deck: 0x888d84,
-    bridge: 0xc5774f,
-    stair: 0x949686,
-    cargo: 0xb75d54,
-    case: 0x628b80,
+    wall: 0x242843,
+    deck: 0x404965,
+    bridge: 0x435276,
+    stair: 0x4b5678,
+    cargo: 0x715789,
+    case: 0x2f5975,
     pier: steel,
-    office: 0x617b74,
-    corridor: 0x777269,
-    roof: 0x7c7d72,
+    office: 0x3d5673,
+    corridor: 0x38435d,
+    roof: 0x455071,
   };
   for (const b of boxes) {
     const { x, y, z, w, h, d, mat } = b;
     bar(palette[mat], x, y, z, w, h, d);
-    if (mat === 'stair') bar(0xd3a175, x, h + 0.003, z + Math.sign(z) * 0.2, w, 0.012, 0.09);
+    if (mat === 'stair') bar(0x7885a4, x, h + 0.003, z + Math.sign(z) * 0.2, w, 0.012, 0.09);
     if (mat === 'cargo' || mat === 'case') {
       for (const s of [-1, 1]) {
         bar(beam, x + s * w * 0.36, y, z, 0.12, h + 0.035, d + 0.045);
@@ -167,7 +253,15 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       }
     }
     if (mat === 'bridge' || mat === 'deck') {
-      for (const s of [-1, 1]) glow(mat === 'bridge' ? 0xffc98c : 0xaed6a7, x, y, z + (s * d) / 2, w - 0.25, 0.046, 0.022);
+      const violet = mat === 'deck' && x < 0;
+      const color = violet ? orchid : plasma;
+      const hot = violet ? 0xf2ddff : frost;
+      for (const s of [-1, 1]) {
+        const face = z + (s * d) / 2;
+        glow(color, x, y, face, w - 0.25, 0.052, 0.022);
+        glow(hot, x, y, face + s * 0.013, w - 0.30, 0.019, 0.007);
+        guides.push([x, y, face + s * 0.022, w - 0.08, 0.47, 0, s < 0 ? Math.PI : 0, 0]);
+      }
       const len = mat === 'deck' ? d : w;
       for (let j = -len / 2 + 0.1; j < len / 2; j += 0.72) {
         bar(
@@ -183,12 +277,14 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     }
   }
   for (const s of [-1, 1]) {
-    const color = s === -1 ? 0xe8af77 : 0xbad7a0;
+    const color = s === -1 ? orchid : plasma;
     for (const e of [-1, 1]) {
       glow(color, s * 17.85, 2.865, e * 6.2, 0.18, 0.024, 6.9);
+      glow(s > 0 ? frost : 0xf2ddff, s * 17.85, 2.846, e * 6.2, 0.049, 0.014, 6.84);
+      guides.push([s * 17.85, 2.830, e * 6.2, 7.12, 0.68, Math.PI / 2, 0, Math.PI / 2]);
       for (const v of [-1, 0, 1]) {
         bar(beam, s * 16.0, 1.43, e * 6.2 + v * 2.35, 0.08, 2.74, 0.13);
-        bar(0xa1907e, s * 15.53, 0.96, e * 6.2 + v * 2.35, 0.04, 0.12, 2.05);
+        bar(0x526580, s * 15.53, 0.96, e * 6.2 + v * 2.35, 0.04, 0.12, 2.05);
       }
     }
     glow(color, s * 7, 2.856, s * 10.5, 2.5, 0.035, 0.12);
@@ -199,6 +295,7 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       for (let j = 0; j < 9; j++) bar(steel, s * 19.74, 0.65 + j * 0.65, z, 0.12, 0.23, 2.32);
       glow(color, s * 19.65, 5.76, z, 0.04, 0.1, 2.36);
       bar(copper, s * 19.78, 4.6, z + 2.4, 0.25, 9.2, 0.38);
+      glow(color, s * 19.63, 4.6, z + 2.4, 0.055, 8.8, 0.085);
     }
     for (const x of [-17, -11, -6, 6, 11, 17]) {
       bar(beam, x, 3.7, s * 15.9, 3.8, 7.4, 0.2);
@@ -207,7 +304,9 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     }
     for (const x of [-6.7, 6.7]) {
       bar(beam, x, 8.7, 0, 0.35, 0.7, 33);
-      glow(0xffcc9b, x, 8.32, s * 8, 0.11, 0.04, 12);
+      glow(x < 0 ? orchid : plasma, x, 8.32, s * 8, 0.21, 0.065, 14);
+      glow(x < 0 ? 0xf2ddff : frost, x, 8.279, s * 8, 0.055, 0.024, 13.92);
+      guides.push([x, 8.254, s * 8, 14.2, 0.63, Math.PI / 2, 0, Math.PI / 2]);
     }
   }
   for (const z of [-14, -7, 0, 7, 14]) {
@@ -216,10 +315,10 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     for (let x = -19; x < 20; x += 2) bar(steel, x, 10.15, z, 0.14, 2.09, 0.17, 0, 0, Math.sign(((x + 20) % 4) - 2) * 1.04);
   }
   for (let z = -14; z <= 14; z += 7) {
-    bar(0x675f65, 0, 11.84, z, 40.9, 0.19, 4.45, -0.12);
+    bar(0x3b4561, 0, 11.84, z, 40.9, 0.19, 4.45, -0.12);
     for (const side of [-1, 1]) {
-      bar(0x556073, side * 11.2, 11.59, z - 2.37, 15.5, 0.12, 0.58, -0.12);
-      glow(0xafcae2, side * 11.2, 11.54, z - 2.49, 14.7, 0.04, 0.14);
+      bar(0x3d5371, side * 11.2, 11.59, z - 2.37, 15.5, 0.12, 0.58, -0.12);
+      glow(plasma, side * 11.2, 11.54, z - 2.49, 14.7, 0.04, 0.14);
     }
   }
   for (const s of [-1, 1]) {
@@ -227,27 +326,27 @@ export function buildArena(scene, { textureMaps = true } = {}) {
       z = s * 6.8;
     bar(steel, x, 10.98, 0, 0.34, 0.43, 31);
     bar(beam, x, 9.6, z, 3.06, 0.29, 3.81);
-    bar(0x487988, x, 8.03, z, 2.86, 2.76, 3.57);
+    bar(0x35557a, x, 8.03, z, 2.86, 2.76, 3.57);
     for (const lx of [-1, 1]) {
       bar(creamMetal, x + lx * 1.4, 8.04, z, 0.17, 2.84, 3.65);
       for (const lz of [-1, 1]) add(pipe, steel, x + lx * 1.21, 10.34, z + lz * 1.57, 0.06, 1.37, 0.06);
     }
     for (let j = -2; j <= 2; j++) {
-      bar(0x355568, x - 1.484, 8.12, z + j * 0.63, 0.075, 2.48, 0.49);
+      bar(0x365476, x - 1.484, 8.12, z + j * 0.63, 0.075, 2.48, 0.49);
       glow(icy, x - 1.528, 7.26, z + j * 0.63, 0.015, 0.19, 0.38);
     }
     const wx = -19.48;
     for (const dz of [-0.64, 0.64]) {
       add(pipe, copper, wx, 7.55, s * 8.65 + dz, 1.0, 3.11, 1.0);
       for (let j = 0; j < 6; j++)
-        add(pipe, j % 3 === 0 ? amber : steel, wx, 6.13 + j * 0.54, s * 8.65 + dz, 1.11, 0.115, 1.11, 0, 0, 0, j % 3 === 0);
+        add(pipe, j % 3 === 0 ? orchid : steel, wx, 6.13 + j * 0.54, s * 8.65 + dz, 1.11, 0.115, 1.11, 0, 0, 0, j % 3 === 0);
     }
     for (const end of [-1, 1]) {
       const x = s * 13,
         z = end * 6;
       for (const ix of [-1, 1]) {
         bar(steel, x + ix * 1.65, 2.14, z, 0.14, 0.52, 1.65, Math.PI * 0.22, 0, 0);
-        glow(s < 0 ? amber : icy, x + ix * 1.66, 2.41, z, 0.12, 0.035, 1.73);
+        glow(s < 0 ? orchid : plasma, x + ix * 1.66, 2.41, z, 0.12, 0.035, 1.73);
       }
     }
     const cabinetZ = s * 12.6;
@@ -261,12 +360,31 @@ export function buildArena(scene, { textureMaps = true } = {}) {
   // The suspended winding drum is the arena's orientation landmark, visible over both galleries.
   add(pipe, beam, 0, 8.75, 0, 4.3, 6.3, 4.3, 0, 0, Math.PI / 2);
   for (let i = -7; i <= 7; i++) {
-    add(ring, i % 3 === 0 ? 0xffa04d : copper, i * 0.335, 8.75, 0, 2.05, 2.05, 2.4, 0, Math.PI / 2, 0, i % 3 === 0);
+    const x = i * 0.335;
+    add(ring, i % 3 === 0 ? plasma : copper, x, 8.75, 0, 2.05, 2.05, 2.4, 0, Math.PI / 2, 0, i % 3 === 0);
+    if (i % 3 === 0) add(filament, frost, x, 8.75, 0, 2.218, 2.218, 2.4, 0, Math.PI / 2, 0, true);
   }
   for (const s of [-1, 1]) {
     add(pipe, steel, s * 2.82, 8.75, 0, 5.35, 0.38, 5.35, 0, 0, Math.PI / 2);
-    add(ring, amber, s * 3.03, 8.75, 0, 1.8, 1.8, 1.8, 0, Math.PI / 2, 0, true);
+    add(ring, frost, s * 3.03, 8.75, 0, 1.8, 1.8, 1.8, 0, Math.PI / 2, 0, true);
     bar(beam, s * 3.36, 10.8, 0, 0.65, 4.25, 0.55);
+  }
+  const scanlines = [];
+  for (const z of [-8.4, 8.4]) {
+    for (const [shift, y, color, core] of [[-0.35, 7.33, plasma, frost], [0.40, 7.69, orchid, 0xf3d7ff]]) {
+      const lineZ = z + shift;
+      scanlines.push({ y, z: lineZ });
+      for (const s of [-1, 1]) {
+        bar(beam, s * 19.53, y, lineZ, 0.70, 0.79, 0.62);
+        add(pipe, cast, s * 19.15, y, lineZ, 0.48, 0.44, 0.48, 0, 0, Math.PI / 2);
+        add(pipe, color, s * 18.93, y, lineZ, 0.30, 0.08, 0.30, 0, 0, Math.PI / 2, true);
+      }
+      glow(core, 0, y, lineZ, 37.82, 0.023, 0.023);
+    }
+  }
+  if (textureMaps) {
+    beamAir(scene, scanlines);
+    lightGuides(scene, guides);
   }
   for (const p of pads) {
     const color = { orb: ink, lance: amber, fan: icy }[p.weapon];

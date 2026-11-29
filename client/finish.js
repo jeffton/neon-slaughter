@@ -52,9 +52,9 @@ function coat(material, field, box) {
         vec2 seam = abs(fract(tiled) - 0.5);
         float line = 1.0 - stamp(max(seam.x, seam.y), 0.49);
         float alternate = mod(dot(floor(tiled), vec2(1.0)), 2.0);
-        vec3 clay = vec3(0.37, 0.177, 0.114);
-        vec3 apron = vec3(0.09, 0.235, 0.214);
-        vec3 railBed = vec3(0.183, 0.095, 0.119);
+        vec3 clay = vec3(0.047, 0.043, 0.093);
+        vec3 apron = vec3(0.023, 0.069, 0.098);
+        vec3 railBed = vec3(0.069, 0.029, 0.096);
         float central = 1.0 - stamp(abs(p.x), 8.25);
         float transfer = 1.0 - stamp(abs(p.z), 2.12);
         float loading = stamp(abs(p.z), 11.9);
@@ -65,17 +65,17 @@ function coat(material, field, box) {
       }
       float lit = dot(n, vec3(-0.397, 0.794, 0.46));
       float fixture = max(field.r, max(field.g, field.b));
-      float shadow = lit * 0.60 + fixture * 0.52 - field.a * 1.5;
-      float lightGrade = stamp(shadow, 0.06);
+      float shadow = lit * 0.52 + fixture * 0.43 - field.a * 1.32;
+      float lightGrade = stamp(shadow, 0.09);
       float topGrade = stamp(shadow, 0.53);
-      vec3 tone = mix(vec3(0.22, 0.235, 0.35), vec3(0.57, 0.61, 0.68), lightGrade);
-      tone = mix(tone, vec3(0.88, 0.80, 0.73), topGrade);
-      vec3 darkInk = vec3(0.014, 0.009, 0.022);
-      vec3 wine = vec3(0.023, 0.008, 0.034);
-      vec3 wash = mix(paper * tone, wine, 0.07 + field.a * 0.18);
-      wash += field.rgb * (0.025 + stamp(fixture, 0.29) * 0.115);
+      vec3 tone = mix(vec3(0.29, 0.33, 0.48), vec3(0.51, 0.57, 0.74), lightGrade);
+      tone = mix(tone, vec3(0.77, 0.85, 0.99), topGrade);
+      vec3 darkInk = vec3(0.008, 0.006, 0.023);
+      vec3 wash = mix(paper * tone, darkInk, 0.05 + field.a * 0.16);
+      float spill = 0.024 + fixture * fixture * 0.068 + stamp(fixture, 0.68) * 0.144;
+      wash += field.rgb * spill;
       vec2 printing = abs(n.y) > 0.5 ? p.xz : (abs(n.x) > 0.5 ? p.zy : p.xy);
-      wash *= 1.0 - halftone(printing) * (1.0 - lightGrade) * 0.25;
+      wash *= 1.0 - halftone(printing) * (1.0 - lightGrade) * 0.15;
       if (contourBox && !ground) {
         vec2 edge = min(inkUV, 1.0 - inkUV);
         vec2 facePixels = 1.0 / max(fwidth(inkUV), vec2(0.00001));
@@ -124,7 +124,7 @@ export async function finishArena(scene) {
     }
     mesh.material = variants.get(key);
   });
-  scene.background.set(0x382d3b);
-  scene.fog.color.set(0x48404b);
-  scene.fog.density = 0.010;
+  scene.background.set(0x15192e);
+  scene.fog.color.set(0x2a2440);
+  scene.fog.density = 0.012;
 }
