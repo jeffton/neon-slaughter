@@ -1,0 +1,18 @@
+# Native browser regression
+
+```sh
+npm ci
+npm --prefix qa ci
+npm --prefix qa exec playwright install chromium
+npm --prefix qa run native
+```
+
+Set `CHROME_BIN` to use an already installed Chrome instead of downloading Chromium. Set `QA_VIDEO=1` to retain WebM videos; install Playwright's `ffmpeg` if the local cache does not already have it: `npm --prefix qa exec playwright install ffmpeg`. `QA_OUTPUT` defaults to `test-results/native`; use a fresh directory per revision. `QA_DIST` can point to an existing Vite build from the same checkout. `QA_ART_ONLY=1` runs the first-person art route; `QA_COMBAT_ONLY=1` runs just the deterministic two-peer fight. For example:
+
+```sh
+QA_ART_ONLY=1 QA_VIDEO=1 QA_OUTPUT=test-results/arena npm --prefix qa run native
+```
+
+Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
+
+Input uses native Chromium events except for the standard controller, which the test exposes through `navigator.getGamepads()`. WebSocket interception forwards real messages in both directions; the network test delays input and snapshot frames by 90 ms each way, drops every fifth such application frame, then cuts and reconnects the mobile socket. It proves movement and gameplay traffic while impaired and recovery, not physical packet-loss behavior or visual prediction quality. `native.json` contains the source HEAD/status, build hashes, checkpoints, browser errors and frame timings. The frame timings describe that Chromium renderer and machine; headless SwiftShader timings do not predict device frame rates.

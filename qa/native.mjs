@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright';
+import * as arena from '../shared/arena.js';
+import { Game } from '../server/game.js';
+import { createArcServer } from '../server/main.js';
+import { distance, openClient, startFault, until } from './browser.mjs';
+import { controller, desktop, mobile } from './controls.mjs';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const dir = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results', 'native'));
+const dist = resolve(process.env.QA_DIST ?? join(dir, 'dist'));
+const clients = [];
+const servers = [];
+const results = { git: execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim(), screenshots: [] };
+const desk = { width: 960, height: 540 };
+const phone = { width: 390, height: 640 };
+let stage = 'build and launch';
+let browser;
+
+async function createOrigin(game) {
+  const app = createArcServer({ game, dist });
+  servers.push(app);
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return `http://127.0.0.1:${app.server.address().port}`;
+}
+
+async function client(origin, name, viewport, mobile = false) {
+  const options = { mobile, videoDir: process.env.QA_VIDEO ? join(dir, 'video') : undefined };
+  const c = await openClient(browser, origin, name, viewport, options);
+  clients.push(c);
+  return c;
+}
+
+async function capture(c, name, options) {
+  const file = join(dir, `${name}.png`);
+  await c.page.screenshot({ path: file, ...options, timeout: 30_000 });
+  results.screenshots.push(file);
+  return file;
+}
+
+async function runDefaultMatch() {
+  const origin = await createOrigin();
+  const a = await client(origin, 'solo-and-desktop', desk);
+  const b = await client(origin, 'mobile-peer', phone, true);
+  await b.page.goto(origin);
+  stage = 'native solo bots / menu is not a participant';
+  await a.go();
+  const bots = await until('two bots populate a one-human match', () => {
+    const list = a.last.players.filter(p => p.bot);
+    return a.last.players.length === 3 && list.length === 2 && list;
+  });
+  const moved = await until('bot walks in same life', () => bots.find(bot => {
+    const p = a.player(bot.id);
+    return bot.life === p.life && distance(bot, p) > 1;
+  }));
+  assert.equal(b.joins.length, 0, 'title page is not a match participant');
+  await capture(a, 'solo-bots');
+  results.solo = { bots: bots.map(b => b.id), movingBot: moved.id };
+  stage = 'two isolated clients / desktop native inputs';
+  await b.go();
+  await a.page.bringToFront();
+  if (await a.page.locator('#overlay').isVisible()) await a.go();
+  await until('both peers see the same two humans and no bots', () => a.player(b.id) && b.player(a.id) &&
+    a.last.players.length === 2 && b.last.players.length === 2);
+  assert.notEqual(a.id, b.id);
+  results.desktop = await desktop(a, capture);
+  stage = 'native pointer unlock / neutral modal / controller-only resume';
+  await a.page.evaluate(() => document.exitPointerLock());
+  await a.page.locator('#overlay').waitFor({ state: 'visible' });
+  const pausedSeq = a.inputs.at(-1).seq;
+  await a.pad([0.75, 0, 0, 0], { 7: 1 });
+  const paused = await until('real advance while modal visible', () => a.inputs.at(-1).seq > pausedSeq + 8 && a.inputs.at(-1));
+  assert.deepEqual([paused.x, paused.z, paused.fire, paused.jump], [0, 0, false, false], 'resume modal holds gameplay input neutral');
+  await a.pad(undefined, { 9: 1 });
+  await a.page.locator('#overlay').waitFor({ state: 'hidden' });
+  assert.equal(await a.page.evaluate(() => document.pointerLockElement), null, 'controller alone resumes without pointer lock');
+  await a.pad();
+  stage = 'simulated standard controller';
+  results.controller = await controller(a);
+  stage = 'portrait and landscape native touch';
+  await b.page.bringToFront();
+  results.touch = await mobile(b, capture);
+  stage = 'application WebSocket frame loss, delay, reconnect';
+  const fault = startFault(b);
+  const tick = b.last.tick;
+  const ack = b.player().ack;
+  const original = b.player();
+  await b.pad([0.55, 0, -0.4, 0]);
+  await until('impaired connection keeps ticking and acknowledges real commands', () =>
+    b.last.tick > tick + 75 && b.player().ack > ack + 30 && fault.dropped.in > 0 && fault.dropped.out > 0);
+  const impairedMeters = distance(original, b.player());
+  assert.ok(impairedMeters > 0.55, 'impaired inputs still move player in the authoritative arena');
+  b.fault = undefined;
+  await b.pad();
+  const before = b.inputs.at(-1).seq;
+  const neutral = await until('post-fault neutral command transmitted', () => {
+    const cmd = b.inputs.at(-1);
+    return cmd.seq > before && cmd.x === 0 && cmd.z === 0 && cmd;
+  });
+  const sent = neutral.seq;
+  await until('normal exchange recovers', () => b.player().ack >= sent && a.player(b.id).ack >= sent);
+  const oldId = b.id;
+  b.cut();
+  await until('desktop sees old client leave', () => !a.player(oldId));
+  await until('same mobile page reconnects with a fresh participant', () => b.id !== oldId && a.player(b.id) && b.player(a.id));
+  assert.equal(b.player().kills, 0);
+  assert.equal(b.player().deaths, 0);
+  results.net = { delayMsEachDirection: fault.delay, dropped: fault.dropped, initialAck: ack, restoredAck: sent,
+    oldId, reconnectedId: b.id, impairedMeters };
+  stage = 'Escape leaves the match / remaining peer regains bots';
+  await a.page.bringToFront();
+  await a.page.keyboard.press('Escape');
+  await a.page.locator('#overlay').waitFor({ state: 'visible' });
+  await until('Escape removed desktop and solo bots returned', () => !b.player(a.id) && b.last.players.filter(p => p.bot).length === 2);
+  await a.context.close();
+  await b.context.close();
+}
+
+async function runArt() {
+  const views = [
+    { name: 'floor', pose: { x: -2, y: 0, z: 12 }, aim: [-0.25, 0.15] },
+    { name: 'underpass', pose: { x: 0, y: 0, z: 3.3 }, travel: ['w', p => p.z < -2.5] },
+    { name: 'gallery', pose: { x: -13, y: 3, z: 5.8 }, aim: [-0.99, 0.06] },
+    { name: 'switch-room-side-exit', pose: { x: 7, y: 0, z: 10.35 }, travel: ['a', p => p.x < 3.7] },
+    { name: 'switch-room-rear-exit', pose: { x: 7, y: 0, z: 10.8 }, travel: ['s', p => p.z > 14.2] },
+    { name: 'service-corridor', pose: { x: 17.7, y: 0, z: 2 }, aim: [1.14, 0.03] },
+  ];
+  for (const { name, pose, aim, travel } of views) {
+    stage = 'actual first-person arena: ' + name;
+    const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns: [{ ...pose, yaw: aim?.[0] ?? 0 }] } }));
+    const a = await client(origin, 'art-' + name, desk);
+    await a.go();
+    await a.page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+    await until('fixed pose stabilized', () => a.player().ack > 4 && a.player().grounded);
+    if (aim?.[1]) {
+      await a.page.mouse.move(480, 270);
+      const seq = a.inputs.at(-1).seq;
+      const current = await until('mouse baseline received', () => {
+        const command = a.inputs.at(-1);
+        return command.seq > seq + 2 && command;
+      });
+      await a.page.mouse.move(480 - (aim[0] - current.yaw) / 0.0025, 270 - (aim[1] - current.pitch) / 0.0025);
+      await until('perspective reached', () => {
+        const { yaw, pitch } = a.inputs.at(-1);
+        return Math.abs(pitch - aim[1]) < 0.035 && Math.abs(yaw - aim[0]) < 0.035;
+      });
+    }
+    await capture(a, 'arena-' + name);
+    if (travel) {
+      const [key, reached] = travel;
+      await a.page.keyboard.down(key);
+      await until('walk through ' + name, () => reached(a.player()));
+      await a.page.keyboard.up(key);
+      await capture(a, 'arena-' + name + '-walk');
+    }
+    await a.context.close();
+  }
+}
+
+async function runCombatMatch() {
+  const fixedSpawns = [{ x: -7, y: 0, z: -12.5, yaw: Math.PI }, { x: -7, y: 0, z: -8.7, yaw: 0 }];
+  const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns: fixedSpawns } }));
+  const a = await client(origin, 'combat-a', desk);
+  const b = await client(origin, 'combat-b', phone, true);
+  stage = 'fixed spawn lane / real pickup, shot and two-peer score';
+  await b.page.goto(origin);
+  await b.pad(undefined, { 9: 1 });
+  await until('controller alone enters a fresh match', () => b.player());
+  await b.pad();
+  await a.go();
+  const first = a.player();
+  const victimLife = b.player().life;
+  await a.page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
+  await a.pad([0, -0.27, 0, 0]);
+  const taken = await until('browser player collects FAN from inbound pad', () => {
+    const pad = a.last.pickups.find(p => p.id === 'inbound');
+    return !pad.active && a.player().weapon === 'fan' && pad;
+  });
+  await a.pad();
+  await until('shooter settles before target', () => a.inputs.at(-1).z === 0 && a.player().ack > 10);
+  assert.ok(a.player().z - b.player().z > 1.2, 'target remains in front of shooter');
+  await a.page.waitForFunction(() => document.querySelector('#weapon').textContent.trim().toUpperCase() === 'FAN');
+  await capture(a, 'combat-encounter');
+  await a.page.mouse.down();
+  const kill = await until('same browser fires, kills peer, and scores', () => a.last.shots.find(s => s.kill && s.player === a.id && s.hit === b.id));
+  await a.page.mouse.up();
+  await until('both browser sockets see scores and peer respawn', () => a.player().kills === 1 && b.player(a.id).kills === 1 && b.player().deaths === 1 && b.player().life > victimLife && b.player().hp === 100);
+  await a.page.waitForFunction(() => /^\s*1\b/.test(document.querySelector('#score').textContent));
+  await b.page.waitForFunction(() => /^\s*-1\b/.test(document.querySelector('#score').textContent));
+  await capture(a, 'combat-frag');
+  await capture(b, 'combat-respawn');
+  stage = 'real pickup timer and respawn movement';
+  await a.page.keyboard.down(first.z < -10 ? 'w' : 's');
+  await until('shooter vacates inbound pad', () => Math.abs(a.player().z + 10) > 1.2);
+  await a.page.keyboard.up(first.z < -10 ? 'w' : 's');
+  const restored = await until('inbound respawns at advertised match time', () => {
+    return a.last.pickups.find(p => p.id === 'inbound').active && a.last.time;
+  }, 16_000);
+  assert.ok(restored >= taken.readyAt, 'pickup did not respawn early');
+  const respawn = b.player();
+  const respawnSpawn = fixedSpawns.find(spawn => distance(respawn, spawn) < 0.05);
+  assert.ok(respawnSpawn, 'victim landed at a known respawn point');
+  const angle = delta => Math.atan2(Math.sin(delta), Math.cos(delta));
+  assert.ok(Math.abs(angle(b.inputs.at(-1).yaw - respawnSpawn.yaw)) < 0.02, 'native respawn aim adopts authoritative spawn angle');
+  await b.pad([0.75, 0, 0, 0]);
+  await until('victim can move after respawn', () => distance(b.player(), respawn) > 1 && b.player().life === respawn.life);
+  await b.pad();
+  results.combat = { kill, padReadyAt: taken.readyAt, padObservedAt: restored, respawnLife: respawn.life,
+    players: [a.player(), b.player()] };
+}
+
+try {
+  await mkdir(dir, { recursive: true });
+  if (!process.env.QA_DIST) execFileSync('npm', ['run', 'build', '--', '--outDir', dist, '--emptyOutDir'], { cwd: root, stdio: 'inherit' });
+  const fileHash = async file => createHash('sha256').update(await readFile(file)).digest('hex');
+  results.dist = Object.fromEntries(await Promise.all((await readdir(dist, { recursive: true, withFileTypes: true }))
+    .filter(entry => entry.isFile()).map(async entry => {
+      const file = join(entry.parentPath, entry.name);
+      return [file.slice(dist.length + 1), await fileHash(file)];
+    })));
+  results.sourceStatus = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim();
+  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: [
+    '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+    '--disable-backgrounding-occluded-windows', '--no-proxy-server',
+  ] });
+  results.chromium = browser.version();
+  if (process.env.QA_ART_ONLY) await runArt();
+  else if (process.env.QA_COMBAT_ONLY) await runCombatMatch();
+  else {
+    await runDefaultMatch();
+    await runCombatMatch();
+  }
+  for (const c of clients) assert.deepEqual(c.errors, [], `${c.name} browser errors`);
+  results.pass = true;
+} catch (error) {
+  process.exitCode = 1;
+  results.failure = { stage, message: error.stack };
+  console.error(stage, error);
+  for (const c of clients.filter(c => !c.page.isClosed())) {
+    await capture(c, `failed-${c.name}`).catch(error => console.error(error.message));
+  }
+} finally {
+  results.clients = [];
+  for (const c of clients) {
+    await c.context.close();
+    const video = c.page.video();
+    if (video) {
+      await video.saveAs(join(dir, `${c.name}.webm`));
+      await video.delete();
+    }
+    results.clients.push({ name: c.name, network: c.joins, errors: c.errors,
+      last: c.last, lastInput: c.inputs.at(-1) });
+  }
+  if (browser) await browser.close();
+  for (const server of servers) await server.close();
+  await writeFile(join(dir, 'native.json'), JSON.stringify(results, null, 2));
+  console.log(`${results.pass ? 'PASS' : 'FAIL'} ${join(dir, 'native.json')}`);
+}

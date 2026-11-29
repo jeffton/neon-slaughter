@@ -1,0 +1,11 @@
+{
+  "name": "arcspool-native-qa",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "native": "node native.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}
