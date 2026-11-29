@@ -62,7 +62,8 @@ function lightPool(scene, x, y, z, radius, color, opacity) {
   const plane = new T.Mesh(new T.PlaneGeometry(radius * 2, radius * 2), new T.MeshBasicMaterial({ map: new T.CanvasTexture(canvas), color, transparent: true, opacity, depthWrite: false, blending: T.AdditiveBlending }));
   plane.rotation.x = -Math.PI / 2; plane.position.set(x, y, z); scene.add(plane);
 }
-export function buildArena(scene) {
+export function buildArena(scene, { textureMaps = true } = {}) {
+  const sign = textureMaps ? placard : () => {};
   scene.background = new T.Color(0x211c35); scene.fog = new T.FogExp2(0x292139, 0.015);
   scene.add(new T.HemisphereLight(0xffe3df, 0x8573aa, 1.55));
   const key = new T.DirectionalLight(0xffca9a, 1.65); key.position.set(-12, 20, -8); scene.add(key);
@@ -89,12 +90,12 @@ export function buildArena(scene) {
       }
     }
   }
-  floorSkin(scene);
+  if (textureMaps) floorSkin(scene);
   for (const s of [-1, 1]) {
     const color = s === -1 ? amber : icy;
     const badge = s < 0 ? '#ffcc8e' : '#acefee';
-    placard(scene, s * 7, 2.58, s * 7.625, s > 0 ? Math.PI : 0, 3.6, 0.56, s < 0 ? 'WINDER / A' : 'CONTROL / B', 'SWITCH HOUSE     11 kV', badge);
-    placard(scene, s * 9.57, 1.55, s * 10.75, -s * Math.PI / 2, 2.28, 0.95, s < 0 ? 'A • 070' : 'B • 024', 'FIELD     /     AMPLITUDE', badge);
+    sign(scene, s * 7, 2.58, s * 7.625, s > 0 ? Math.PI : 0, 3.6, 0.56, s < 0 ? 'WINDER / A' : 'CONTROL / B', 'SWITCH HOUSE     11 kV', badge);
+    sign(scene, s * 9.57, 1.55, s * 10.75, -s * Math.PI / 2, 2.28, 0.95, s < 0 ? 'A • 070' : 'B • 024', 'FIELD     /     AMPLITUDE', badge);
     for (const e of [-1, 1]) {
       glow(color, s * 17.85, 2.865, e * 6.2, 0.18, 0.024, 6.9);
       for (const v of [-1, 0, 1]) {
@@ -104,8 +105,8 @@ export function buildArena(scene) {
     }
     glow(color, s * 7, 2.856, s * 10.5, 2.5, 0.035, 0.12);
     glow(color, s * 7, 1.235, s * 7.62, 3.3, 0.045, 0.08);
-    placard(scene, s * 19.82, 5.4, 0, -s * Math.PI / 2, 9, 2.25, s === -1 ? '01 / COILS' : '02 / LIFT', s === -1 ? 'MAGNETIC FREIGHT   :   WINDING HALL' : 'MAGNETIC FREIGHT   :   TRANSFER DECK', s === -1 ? '#ffbb71' : '#a1efec');
-    placard(scene, 0, 5.4, s * 15.84, s < 0 ? 0 : Math.PI, 9, 2.25, s === -1 ? 'ARC SPOOL' : 'EXCHANGE', 'MFX   /   NIGHT DIVISION      SECTOR C–19', '#f1d5ba');
+    sign(scene, s * 19.82, 5.4, 0, -s * Math.PI / 2, 9, 2.25, s === -1 ? '01 / COILS' : '02 / LIFT', s === -1 ? 'MAGNETIC FREIGHT   :   WINDING HALL' : 'MAGNETIC FREIGHT   :   TRANSFER DECK', s === -1 ? '#ffbb71' : '#a1efec');
+    sign(scene, 0, 5.4, s * 15.84, s < 0 ? 0 : Math.PI, 9, 2.25, s === -1 ? 'ARC SPOOL' : 'EXCHANGE', 'MFX   /   NIGHT DIVISION      SECTOR C–19', '#f1d5ba');
     for (const z of [-12, -6, 6, 12]) {
       bar(beam, s * 19.89, 3.8, z, 0.24, 7.6, 2.5);
       for (let j = 0; j < 9; j++) bar(steel, s * 19.74, 0.65 + j * 0.65, z, 0.12, 0.23, 2.32);
@@ -149,7 +150,7 @@ export function buildArena(scene) {
       bar(0x355568, x - 1.484, 8.12, z + j * .63, .075, 2.48, .49);
       glow(icy, x - 1.528, 7.26, z + j * .63, .015, .19, .38);
     }
-    placard(scene, x - 1.534, 8.68, z, -Math.PI/2, 2.32,.66,s<0?'L • 24':'L • 37','MFX    /    OXIDE','#e0ebe2');
+    sign(scene, x - 1.534, 8.68, z, -Math.PI/2, 2.32,.66,s<0?'L • 24':'L • 37','MFX    /    OXIDE','#e0ebe2');
     const wx = -19.48;
     for (const dz of [-.64,.64]) {
       add(pipe, copper, wx, 7.55, s*8.65+dz, 1.0, 3.11, 1.0);
@@ -183,7 +184,8 @@ export function buildArena(scene) {
     const color = { orb: ink, lance: amber, fan: icy }[p.weapon];
     add(pipe, beam, p.x, p.y + 0.036, p.z, 1.45, 0.07, 1.45);
     add(ring, color, p.x, p.y + 0.08, p.z, 0.62, 0.62, 0.31, Math.PI / 2, 0, 0, true);
-    lightPool(scene, p.x, p.y + 0.02, p.z, 2.3, color, 0.17);
+    if (textureMaps) lightPool(scene, p.x, p.y + 0.02, p.z, 2.3, color, 0.17);
   }
-  lightPool(scene, 0, 0.024, 0, 8, amber, 0.085); flush();
+  if (textureMaps) lightPool(scene, 0, 0.024, 0, 8, amber, 0.085);
+  flush();
 }
