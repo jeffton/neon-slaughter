@@ -201,6 +201,7 @@ function frame(now) {
   if (state) {
     const me = state.players.find((p) => p.id === net.id);
     const lastPose = previousPlayers.find((p) => p.id === net.id);
+    const lastViewYaw = camera.rotation.y;
     if (me) {
       gun.visible = true;
       if (lastLife !== undefined && me.deaths > lastDeaths) {
@@ -250,7 +251,11 @@ function frame(now) {
       if (seen.has(shot.id)) continue;
       seen.add(shot.id);
       if (seen.size > 1000) seen.delete(seen.values().next().value);
-      const target = shot.hit && (shot.kill ? previousPlayers : state.players).find((p) => p.id === shot.hit);
+      const target =
+        shot.hit &&
+        (shot.kill ? previousPlayers : state.players).find(
+          (p) => p.id === shot.hit,
+        );
       const selfHit = me && shot.hit === me.id;
       effects.shot(shot, {
         local: shot.player === net.id,
@@ -268,7 +273,13 @@ function frame(now) {
         const severity = shot.kill
           ? 1
           : Math.min(0.85, WEAPONS[shot.weapon].damage / 85);
-        wounds.hit(bearing, severity, shot.id, now / 1000);
+        wounds.hit(
+          bearing,
+          severity,
+          shot.id,
+          now / 1000,
+          shot.kill ? lastViewYaw : undefined,
+        );
       }
       if (shot.player !== net.id && ids.has(shot.player)) {
         const previous = remoteShots.get(shot.player) ?? -Infinity;

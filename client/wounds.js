@@ -66,11 +66,12 @@ export function createWounds(hud) {
     dirty = false;
   }
 
-  function hit(bearing, weight, id, now) {
+  function hit(bearing, weight, id, now, struckYaw) {
     const sector = Math.round((bearing / TAU) * 12 + 12) % 12;
     const old = marks.get(sector);
     marks.set(sector, {
       bearing,
+      struckYaw,
       start: now,
       stamp: stamps[id % stamps.length],
       weight: Math.min(
@@ -97,7 +98,7 @@ export function createWounds(hud) {
         marks.delete(sector);
         continue;
       }
-      const angle = m.bearing + yaw;
+      const angle = m.bearing + (m.struckYaw ?? yaw);
       const dx = Math.sin(angle),
         dy = -Math.cos(angle);
       const radius = Math.min(w / (2 * Math.abs(dx)), h / (2 * Math.abs(dy)));
