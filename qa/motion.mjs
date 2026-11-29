@@ -206,36 +206,65 @@ async function weaponPixels(page, file) {
   }, (await readFile(file)).toString('base64'));
 }
 
+function observeViewgun() {
+  let phase = 'idle';
+  const frames = [];
+  const devtools = window.__THREE_DEVTOOLS__ = new EventTarget();
+  devtools.addEventListener('observe', ({ detail: renderer }) => {
+    if (!renderer.isWebGLRenderer) return;
+    const render = renderer.render;
+    renderer.render = function (scene, camera) {
+      const result = render.call(this, scene, camera);
+      const gun = camera.children.find(object => object.userData.foreground && object.visible);
+      if (gun) frames.push({ phase, time: performance.now(), gun: [...gun.position.toArray(), gun.rotation.z] });
+      return result;
+    };
+  });
+  window.nativeViewgunPhase = name => { phase = name; };
+  window.nativeViewgunFrames = () => frames;
+}
+
 async function runBob({ createOrigin, client, capture }, reduced) {
   const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena,
-    spawns: [{ x: -2, y: 0, z: -11, yaw: 0 }], pads: [],
+    spawns: [{ x: -2, y: 0, z: -5.5, yaw: 0 }], pads: [],
   } }));
   const c = await client(origin, reduced ? 'bob-reduced' : 'bob-normal', viewport);
   await c.page.emulateMedia({ reducedMotion: reduced ? 'reduce' : 'no-preference' });
+  await c.page.addInitScript(observeViewgun);
   await c.go();
   const phases = [];
+  const setPhase = name => c.page.evaluate(name => window.nativeViewgunPhase(name), name);
+  const drawn = name => until(`${name} actual gun rendered`, () =>
+    c.page.evaluate(name => window.nativeViewgunFrames().some(frame => frame.phase === name), name));
   async function mark(name) {
     const phase = { name, timeMs: await c.page.evaluate(() => performance.now()), pose: c.player() };
     phase.file = await capture(c, `${c.name}-${name}`);
     phases.push(phase);
   }
+  await drawn('idle');
   await mark('idle');
   const original = c.player();
+  await setPhase('forward');
   await c.page.keyboard.down('w');
   await until('forward input advances before striking wall', () => c.player().z < original.z - 0.65);
   await mark('forward');
   await until('forward reaches north wall', () => c.player().z <= -15.54);
   await sleep(420);
   const wall = c.player();
+  await setPhase('wall');
+  await drawn('wall');
   await mark('wall');
   assert.ok(Math.abs(c.player().z - wall.z) < 0.04, 'holding forward against wall makes no ground progress');
   await c.page.keyboard.up('w');
+  await setPhase('strafe');
   await c.page.keyboard.down('d');
   await until('lateral input strafes along wall', () => c.player().x > wall.x + 0.65);
   await mark('strafe');
   await c.page.keyboard.up('d');
   await sleep(420);
   const stopped = c.player();
+  await setPhase('stop');
+  await drawn('stop');
   await mark('stop');
   assert.ok(distance(c.player(), stopped) < 0.04);
   assert.ok(c.snapshots.every(snapshot => !snapshot.shots.length), 'no recoil contaminates gun bob sample');
@@ -246,16 +275,23 @@ async function runBob({ createOrigin, client, capture }, reduced) {
     const pixel = phase.gunPixels;
     assert.ok(pixel.pixels > 150, 'recognizable viewgun casing in real compositor capture');
     phase.gunOffsetPx = Math.hypot(pixel.x - initialGun.x, pixel.y - initialGun.y);
-    if (reduced || phase.name === 'wall' || phase.name === 'stop') {
-      assert.ok(phase.gunOffsetPx < 1, `${phase.name} keeps compositor casing at the resting anchor`);
+  }
+  const draws = await c.page.evaluate(() => window.nativeViewgunFrames());
+  const originGun = draws.filter(frame => frame.phase === 'idle').at(-1).gun;
+  const rendered = {};
+  for (const { name } of phases) {
+    const samples = draws.filter(frame => frame.phase === name);
+    assert.ok(samples.length > 0, `${name} captured actual render frames`);
+    const peakMeters = Math.max(...samples.map(sample => Math.hypot(sample.gun[0] - originGun[0], sample.gun[1] - originGun[1])));
+    rendered[name] = { samples: samples.length, peakMeters };
+    if (reduced || name === 'wall' || name === 'stop') {
+      assert.ok(peakMeters < 0.003, `${name} stays at rendered viewgun resting anchor: ${peakMeters} m`);
     }
   }
-  if (!reduced) {
-    assert.ok(Math.max(...phases.filter(p => p.name === 'forward' || p.name === 'strafe')
-      .map(p => p.gunOffsetPx)) > 2, 'ordinary collision-resolved movement visibly offsets viewgun');
-  }
+  if (!reduced) assert.ok(Math.max(rendered.forward.peakMeters, rendered.strafe.peakMeters) > 0.003,
+    'ordinary collision-resolved movement offsets the viewgun in actual rendered frames');
   await c.context.close();
-  return { reduced, phases };
+  return { reduced, phases, rendered };
 }
 
 export async function runMotion(harness) {

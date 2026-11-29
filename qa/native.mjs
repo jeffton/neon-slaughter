@@ -50,7 +50,7 @@ async function createOrigin(game = new Game(), options) {
   return `http://127.0.0.1:${app.server.address().port}`;
 }
 
-async function cuttableOrigin(game = new Game()) {
+async function cuttableOrigin(game = new Game(), options) {
   const sockets = new Map();
   const join = game.join.bind(game);
   let upgradeSocket;
@@ -58,7 +58,7 @@ async function cuttableOrigin(game = new Game()) {
     join(id);
     sockets.set(id, upgradeSocket);
   };
-  const origin = await createOrigin(game);
+  const origin = await createOrigin(game, options);
   servers.at(-1).server.prependListener('upgrade', (_request, socket) => {
     upgradeSocket = socket;
   });
@@ -80,7 +80,7 @@ async function capture(c, name, options) {
 }
 
 async function runDefaultMatch() {
-  const { origin, drop } = await cuttableOrigin();
+  const { origin, drop } = await cuttableOrigin(undefined, { transport: { now: () => 1 } });
   const a = await client(origin, 'solo-and-desktop', desk);
   const b = await client(origin, 'mobile-peer', phone, true);
   await b.page.goto(origin);

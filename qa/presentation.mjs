@@ -27,7 +27,11 @@ const titleInView = /NEON\s*SLAUGHTER|BRUISE\s*WORKS|ARC\s*SPOOL/i;
 
 async function fitMenu(page, state) {
   const geometry = await page.evaluate(({ title }) => {
-    const controls = [document.querySelector('#start'), document.querySelector('#mute')];
+    const controls = [
+      document.querySelector('#start'),
+      document.querySelector('#mute'),
+      document.querySelector('#invert-y')?.closest('label'),
+    ];
     if (title) controls.push(document.querySelector('#overlay h1'));
     return {
       viewport: [innerWidth, innerHeight],
@@ -36,7 +40,7 @@ async function fitMenu(page, state) {
         const range = document.createRange();
         range.selectNodeContents(element);
         const text = [...range.getClientRects()].map(r => [r.left, r.top, r.right, r.bottom]);
-        return { x, y, width, height, selector: element.id || 'h1', text };
+        return { x, y, width, height, selector: element.id || element.className || element.tagName.toLowerCase(), text };
       }),
     };
   }, { title: state === 'start' });
