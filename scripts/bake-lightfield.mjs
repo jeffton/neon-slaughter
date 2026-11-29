@@ -58,7 +58,7 @@ function litThrough(x, y, z, a, blockers) {
     for (let axis = 0; axis < 3; axis++) {
       const p = axis === 0 ? x : axis === 1 ? y : z;
       const d = axis === 0 ? dx : axis === 1 ? dy : dz;
-      const lo = b[axis] + 0.11, hi = b[axis + 3] - 0.11;
+      const lo = b[axis] + 0.035, hi = b[axis + 3] - 0.035;
       if (lo > hi) { near = 1; break; }
       if (Math.abs(d) < 0.001) {
         if (p < lo || p > hi) { near = 1; break; }

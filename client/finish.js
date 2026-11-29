@@ -31,7 +31,8 @@ function coat(material, field) {
       vec3 p = spoolPosition;
       vec3 fineP = p * vec3(5.0, 37.0, 37.0);
       float grainWeight = 1.0 - smoothstep(0.44, 1.55, length(fwidth(fineP)));
-      float brushing = (spoolNoise(fineP) - 0.5) * grainWeight;
+      float brushing = 0.0;
+      if (grainWeight > 0.0) brushing = (spoolNoise(fineP) - 0.5) * grainWeight;
       float temper = spoolNoise(p * vec3(0.76, 1.2, 0.82));
       diffuseColor.rgb *= 0.79 + temper * 0.35 + brushing * 0.24;
       roughnessFactor = clamp(roughnessFactor + (temper - 0.5) * 0.27 + brushing * 0.08, 0.25, 1.0);`)
