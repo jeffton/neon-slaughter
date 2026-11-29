@@ -30,11 +30,14 @@ export function createAudio() {
   let muted = false;
 
   const decoder = new OfflineAudioContext(1, 1, 32000);
-  const ready = Promise.all(Object.keys(levels).map(async (cue) => {
+  async function decode(cue) {
     const response = await fetch(urls[`./assets/audio/${cue}.wav`]);
     if (!response.ok) throw new Error(`${cue}: ${response.status}`);
     clips.set(cue, await decoder.decodeAudioData(await response.arrayBuffer()));
-  }).map((decode) => decode.catch(reportError)));
+  }
+  const ready = Promise.all(Object.keys(levels).filter((cue) => cue !== "exchange")
+    .map((cue) => decode(cue).catch(reportError)));
+  const bed = decode("exchange").catch(reportError);
 
   function play(cue, spatial, delay = 0, loop = false) {
     const buffer = clips.get(cue);
@@ -77,8 +80,10 @@ export function createAudio() {
         master.connect(compressor).connect(ctx.destination);
       }
       try {
-        await Promise.all([ctx.resume(), ready]);
-        if (!ambience) ambience = play("exchange", undefined, 0, true);
+        await ctx.resume();
+        bed.then(() => {
+          if (!ambience) ambience = play("exchange", undefined, 0, true);
+        });
       } catch (error) {
         reportError(error);
       }

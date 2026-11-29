@@ -6,7 +6,9 @@ All cues are original outputs from [ElevenLabs Sound Effects v3 via fal](https:/
 - License: fal labels the [SFX v3 endpoint](https://fal.ai/models/elevenlabs/sound-effects/v3) “Commercial use”; generated output is subject to the [fal Terms of Service](https://fal.ai/terms). These cues use the paid SFX API, not the free ElevenLabs website plan or the separate music model.
 - Generations used `mp3_44100_128` and `prompt_influence: 0.55`; only `exchange` used `loop: true`. Packaged as 32 kHz mono 16-bit PCM WAV. One-shots have trimmed silence, short edge fades and peak matching. The exchange bed has a 120 ms overlap at the loop seam.
 
-The title screen prefetches and decodes cues before enabling entry. Match play uses short buffer voices, local shot prediction, spatial remote shots, and a quiet looping exchange bed. Damage and confirmation cues are distinct. The master compressor controls stacked peaks and suspend clears transient voices. The browser still requires activation to play sound.
+The title screen decodes one-shots before enabling entry; the ambient bed loads in parallel without blocking play. Match play uses local shot prediction and spatial remote shots. The master compressor controls stacked peaks and suspend clears transient voices. The browser still requires activation to play sound.
+
+A blind machine listening pass on an unlabeled 14.56 s palette heard all 11 sounds and no speech. It flagged the thin STITCH snap as the weakest and most confusable with FAN’s sharper whip crack; it read ORB as a mechanical latch. This was not a human or in-match listening test. [fal Audio Understanding](https://fal.ai/models/fal-ai/audio-understanding), job `01a22883-086d-7610-bace-2697cd0872fc`, about $0.03 at list rate.
 
 ## Generation receipts
 
