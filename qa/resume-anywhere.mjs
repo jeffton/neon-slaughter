@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from 'playwright';
-import * as arena from '../shared/arena.js';
+import { arenas } from '../shared/arena.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { openClient, startTouch, until } from './browser.mjs';
@@ -14,7 +14,7 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, 
 ] });
 const spawns = [{ x: -7, y: 0, z: -10, yaw: 0 }, { x: 7, y: 0, z: 10, yaw: 0 }];
 let clock = 0;
-const game = new Game({ bots: 0, arena: { ...arena, spawns, pads: [] } });
+const game = new Game({ bots: 0, arena: { ...arenas[0], spawns, pads: [] } });
 const app = createArcServer({ game, dist: process.env.QA_DIST ?? 'dist', transport: { now: () => clock } });
 
 const unlocked = page => page.waitForFunction(() => !document.pointerLockElement);
@@ -92,9 +92,15 @@ async function main(origin) {
     await page.mouse.up();
   });
   await page.screenshot({ path: join(out, 'resumed-match.png') });
-  await page.mouse.down();
-  await page.mouse.up();
-  await until('next explicit click creates an authoritative shot', () => shots().length === 1);
+  const cdp = await desktop.context.newCDPSession(page);
+  const click = { x: 380, y: 230, button: 'left', clickCount: 1 };
+  await Promise.all([
+    cdp.send('Input.dispatchMouseEvent', { ...click, type: 'mousePressed', buttons: 1 }),
+    cdp.send('Input.dispatchMouseEvent', { ...click, type: 'mouseReleased', buttons: 0 }),
+  ]);
+  await cdp.detach();
+  await until('next explicit click creates an authoritative shot', () => shots().length > 0);
+  assert.equal(shots().length, 1, 'one explicit shot after resume');
   await page.evaluate(() => document.exitPointerLock());
   await menu(page, 'RESUME');
   await page.evaluate(() => {

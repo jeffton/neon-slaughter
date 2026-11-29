@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path';
 import { chromium, webkit } from 'playwright';
 import { createArcServer } from '../server/main.js';
 import { Game } from '../server/game.js';
-import * as arena from '../shared/arena.js';
+import { arenas } from '../shared/arena.js';
 import { openClient, startTouch, until } from './browser.mjs';
 
 const output = resolve(process.env.QA_OUTPUT ?? 'test-results/jump');
@@ -42,7 +42,7 @@ function trackActualBrowserInput() {
 }
 
 class JumpMatch extends Game {
-  constructor() { super({ bots: 0, arena: { ...arena, pads: [], spawns: [{ x: 0, y: 0, z: 7, yaw: 0 }] } }); }
+  constructor() { super({ bots: 0, arena: { ...arenas[0], pads: [], spawns: [{ x: 0, y: 0, z: 7, yaw: 0 }] } }); }
   states = [];
   step() {
     const state = super.step();
