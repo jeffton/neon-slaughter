@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium, webkit } from 'playwright';
+import { until } from './browser.mjs';
 
 const fixture = `<canvas></canvas><div class="hidden" id="overlay"></div>
 <div id="stick"><i></i></div><button id="jump"></button>
@@ -159,6 +160,8 @@ async function webDriver(address, origin) {
   const session = `/session/${sessionId}`;
   try {
     await request('POST', `${session}/url`, { url: origin });
+    await until('controller fixture modules loaded', () =>
+      request('POST', `${session}/execute/sync`, { script: 'return Boolean(window.qa);', args: [] }));
     verify(await request('POST', `${session}/execute/sync`, { script: `return (${simulate})();`, args: [] }));
     return `${capabilities.browserName} ${capabilities.browserVersion}`;
   } finally {
