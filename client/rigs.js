@@ -75,7 +75,7 @@ function bake(name, recipe) {
             geo,
             i
               ? new T.MeshBasicMaterial({ vertexColors: true })
-              : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.64, metalness: 0.19 }),
+              : new T.MeshToonMaterial({ vertexColors: true }),
           );
         })
         .filter(Boolean),
@@ -154,24 +154,33 @@ export function createAvatar(bot) {
     accents = bot ? 0xff634b : 0x55eae9;
   const torso = bake('torso:' + bot, (add) => {
     add(bevel, seam, 0, 0.22, 0, 0.42, 0.52, 0.32);
-    add(bevel, bot ? 0xb35a54 : 0x528b99, 0, 0.47, 0, 0.61, 0.42, 0.44);
-    add(box, cream, -0.03, 0.48, -0.174, 0.34, 0.16, 0.095, -0.1, 0, -0.12);
-    add(box, copper, 0, 0.44, 0.194, 0.31, 0.41, 0.14);
-    add(box, accents, 0, 0.52, 0.273, 0.21, 0.042, 0.018, 0, 0, 0, true);
+    add(bevel, bot ? 0x723f46 : 0x285761, 0, 0.47, 0, 0.61, 0.42, 0.4);
+    add(box, bot ? 0xc05a48 : 0x18363c, -0.08, 0.49, -0.192, 0.34, 0.28, 0.055, 0, 0, -0.19);
+    add(box, seam, 0.07, 0.47, -0.22, 0.055, 0.37, 0.04, 0, 0, -0.38);
+    add(box, accents, 0.11, 0.48, -0.248, 0.045, 0.08, 0.015, 0, 0, -0.38, true);
+    add(box, seam, 0, 0.24, -0.03, 0.4, 0.09, 0.34);
+    add(box, copper, 0.05, 0.24, -0.21, 0.1, 0.065, 0.025);
     if (bot) {
+      add(box, steel, -0.32, 0.59, 0.015, 0.28, 0.16, 0.3, 0, 0, 0.2);
       add(box, copper, -0.177, 0.87, 0.012, 0.08, 0.18, 0.14, 0, 0, -0.15);
       add(box, steel, -0.21, 1.01, 0.03, 0.038, 0.24, 0.042, 0, 0, 0.22);
       add(bevel, accents, -0.236, 1.13, 0.03, 0.074, 0.055, 0.055, 0, 0, 0, true);
     }
-    add(box, seam, 0, 0.715, 0, 0.165, 0.15, 0.155);
-    add(bevel, cream, 0, 0.855, -0.024, 0.339, 0.32, 0.314);
-    add(box, seam, 0, 0.848, -0.141, 0.29, 0.127, 0.098);
-    add(box, accents, 0, 0.863, -0.196, 0.23, 0.048, 0.02, 0, 0, 0, true);
+    const skin = bot ? 0x9a5c49 : 0xd5936b;
+    const hair = bot ? 0xd3b39a : 0x211d29;
+    add(box, skin, 0, 0.715, 0, 0.15, 0.16, 0.15);
+    add(bevel, skin, 0, 0.855, -0.025, 0.29, 0.31, 0.32);
+    add(bevel, hair, 0, 0.99, 0.01, 0.31, bot ? 0.10 : 0.14, 0.27);
+    add(box, hair, bot ? -0.105 : 0.09, 0.935, -0.13, 0.095, 0.11, 0.04, 0, 0, bot ? 0.24 : -0.3);
     for (const s of [-1, 1]) {
-      add(bevel, s === 1 ? copper : cream, s * 0.284, 0.555, 0, 0.24, 0.23, 0.28);
-      add(box, steel, s * 0.278, 0.375, -0.05, 0.136, 0.25, 0.147, -0.25);
+      add(box, seam, s * 0.064, 0.875, -0.157, 0.073, 0.023, 0.014, 0, 0, -s * 0.15);
+      add(box, 0xf2ded0, s * 0.064, 0.853, -0.157, 0.052, 0.018, 0.013);
+      add(box, seam, s * 0.064, 0.853, -0.166, 0.013, 0.019, 0.008);
+      add(bevel, skin, s * 0.283, 0.535, 0, 0.23, 0.25, 0.25);
+      add(box, s === -1 ? (bot ? 0x923f39 : 0x417b80) : skin, s * 0.278, 0.375, -0.05, 0.15, 0.25, 0.15, -0.25);
       add(box, seam, s * 0.24, 0.31, -0.176, 0.13, 0.13, 0.29, -0.19, -s * 0.24);
     }
+    add(box, seam, 0, 0.785, -0.158, 0.075, 0.012, 0.012, 0, 0, -0.07);
   });
   torso.position.y = 0.685;
   group.add(torso);
