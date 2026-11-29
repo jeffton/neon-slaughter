@@ -21,7 +21,7 @@ async function chromiumRun(origin) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN,
     ignoreDefaultArgs: ['--mute-audio'], args: ['--enable-unsafe-swiftshader'] });
   try {
-    const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true });
+    const page = await browser.newPage({ viewport, deviceScaleFactor: 0.5, hasTouch: true, isMobile: true });
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
     await check(`Chromium ${browser.version()}`, {
       eval: (method, ...args) => page.evaluate(([method, ...args]) => window.audioQA[method](...args), [method, ...args]),

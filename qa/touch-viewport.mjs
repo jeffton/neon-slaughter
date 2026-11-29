@@ -36,8 +36,11 @@ async function origin(dist) {
 async function chromiumChecks({ url, game }) {
   const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'] });
   try {
-    const client = await openClient(browser, url, 'touch-viewport', { width: 300, height: 400 }, { mobile: true });
+    const viewport = { width: 300, height: 400 };
+    const client = await openClient(browser, url, 'touch-viewport', viewport, { mobile: true });
     const { page } = client;
+    const cdp = await client.context.newCDPSession(page);
+    await cdp.send('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 0.5, mobile: true });
     await page.addInitScript(observeViewport);
     const read = () => page.evaluate(() => window.viewportQA.read());
     const press = point => page.touchscreen.tap(...point);
@@ -47,7 +50,6 @@ async function chromiumChecks({ url, game }) {
     checkCss(menu);
     assert.ok(menu.touchPoints > 0);
     assert.deepEqual(await page.evaluate(() => window.viewportQA.gestures()), [true, true]);
-    const cdp = await client.context.newCDPSession(page);
     const touch = startTouch(client);
 
     for (const label of ['menu', 'arena']) {
