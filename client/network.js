@@ -1,0 +1,212 @@
+import { DT, move } from '../shared/motion.js';
+
+const FRAME_HISTORY = 0.35;
+const INTERPOLATION_DELAY = 0.10;
+const CORRECTION_DECAY_MS = 65;
+const PING_MS = 1000;
+const MAX_UNACKNOWLEDGED = Math.ceil(PING_MS / (DT * 1000));
+const MAX_RECONNECT_MS = 3000;
+const SNAPSHOT_TIMEOUT_MS = 5000;
+
+function mix(a, b, alpha) {
+  return a + (b - a) * alpha;
+}
+
+function mixYaw(a, b, alpha) {
+  const delta = b - a;
+  return a + Math.atan2(Math.sin(delta), Math.cos(delta)) * alpha;
+}
+
+function lerpPose(a, b, alpha) {
+  return { ...b, x: mix(a.x, b.x, alpha), y: mix(a.y, b.y, alpha), z: mix(a.z, b.z, alpha) };
+}
+
+export function createNetwork({ url, onState, onStatus } = {}) {
+  const endpoint = url ?? new URL('/socket', location.href.replace(/^http/, 'ws'));
+  let id = null;
+  let latency = null;
+  let socket;
+  let reconnect;
+  let pingTimer;
+  let closed = false;
+  let retry = 250;
+  let seq = 0;
+  let pingSeq = 0;
+  let pingSent;
+  let predicted;
+  let correction;
+  let latest;
+  let frames = [];
+  let pending = [];
+  let jumpPulse = false;
+  let firePulse = false;
+  let previousFire = false;
+  let drawTime = -Infinity;
+
+  function reset() {
+    clearInterval(pingTimer);
+    id = null;
+    latency = null;
+    seq = 0;
+    pingSent = undefined;
+    latest = undefined;
+    predicted = undefined;
+    correction = undefined;
+    frames = [];
+    pending = [];
+    jumpPulse = false;
+    firePulse = false;
+    previousFire = false;
+    drawTime = -Infinity;
+  }
+
+  function correctionAt(now) {
+    const amount = Math.exp(-(now - correction.at) / CORRECTION_DECAY_MS);
+    return { x: correction.x * amount, y: correction.y * amount, z: correction.z * amount };
+  }
+
+  function receiveState(state, now) {
+    if (latest && state.tick <= latest.tick) return;
+    const local = state.players.find((player) => player.id === id);
+    if (!local) return;
+    const sameLife = predicted?.life === local.life;
+    pending = sameLife ? pending.filter((command) => command.seq > local.ack) : [];
+    const next = pending.reduce((pose, command) => move(pose, command, DT), local);
+    if (sameLife) {
+      const previous = correction ? correctionAt(now) : { x: 0, y: 0, z: 0 };
+      correction = {
+        x: predicted.x + previous.x - next.x,
+        y: predicted.y + previous.y - next.y,
+        z: predicted.z + previous.z - next.z,
+        at: now,
+      };
+    } else {
+      correction = undefined;
+      jumpPulse = false;
+      firePulse = false;
+    }
+    predicted = next;
+    const first = !latest;
+    latest = state;
+    frames.push({ state, offset: state.time - now / 1000 });
+    while (frames.length > 2 && frames[1].state.time < state.time - FRAME_HISTORY) frames.shift();
+    if (first) {
+      retry = 250;
+      onStatus?.('connected');
+    }
+    onState?.(state);
+  }
+
+  function disconnect(ws) {
+    if (socket !== ws || closed) return;
+    socket = undefined;
+    reset();
+    onStatus?.('disconnected');
+    if (closed) return;
+    reconnect = setTimeout(connect, retry);
+    retry = Math.min(MAX_RECONNECT_MS, retry * 2);
+  }
+
+  function connect() {
+    if (closed) return;
+    onStatus?.('connecting');
+    if (closed) return;
+    const ws = socket = new WebSocket(endpoint);
+    let lastStateAt = performance.now();
+    const ping = () => {
+      if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount) return;
+      pingSent = { n: ++pingSeq, at: performance.now() };
+      ws.send(JSON.stringify({ t: 'ping', n: pingSent.n }));
+    };
+    pingTimer = setInterval(() => {
+      if (performance.now() - lastStateAt >= SNAPSHOT_TIMEOUT_MS) {
+        disconnect(ws);
+        ws.close(4000, 'Snapshot timeout');
+      } else ping();
+    }, PING_MS);
+    ws.addEventListener('open', ping);
+    ws.addEventListener('message', ({ data }) => {
+      if (closed || socket !== ws) return;
+      const now = performance.now();
+      const message = JSON.parse(data);
+      if (message.t === 'hello') id = message.id;
+      else if (message.t === 'state') {
+        lastStateAt = now;
+        receiveState(message, now);
+      }
+      else if (message.t === 'pong' && message.n === pingSent?.n) {
+        const rtt = now - pingSent.at;
+        latency = Math.round(latency === null ? rtt : mix(latency, rtt, 0.25));
+      }
+    });
+    ws.addEventListener('close', () => disconnect(ws));
+  }
+
+  function sample() {
+    if (!latest) return null;
+    const now = performance.now();
+    const offset = Math.max(...frames.map((frame) => frame.offset));
+    drawTime = Math.max(drawTime, Math.min(latest.time, now / 1000 + offset - INTERPOLATION_DELAY));
+    const end = frames.findIndex((frame) => frame.state.time >= drawTime);
+    const a = frames[Math.max(0, end - 1)].state;
+    const b = frames[Math.max(0, end)].state;
+    const alpha = a === b ? 1 : (drawTime - a.time) / (b.time - a.time);
+    const positions = new Map(a.players.map((player) => [player.id, player]));
+    const nextPositions = new Map(b.players.map((player) => [player.id, player]));
+    const players = latest.players.map((player) => {
+      if (player.id === id) {
+        if (!correction) return predicted;
+        const delta = correctionAt(now);
+        return { ...predicted, x: predicted.x + delta.x, y: predicted.y + delta.y, z: predicted.z + delta.z };
+      }
+      const from = positions.get(player.id);
+      const to = nextPositions.get(player.id);
+      if (!to || to.life !== player.life) {
+        const spawnFrame = frames.find(({ state }) => state.players.some((pose) => pose.id === player.id && pose.life === player.life));
+        return spawnFrame.state.players.find((pose) => pose.id === player.id && pose.life === player.life);
+      }
+      if (from?.life !== to.life) return to;
+      return { ...lerpPose(from, to, alpha), yaw: mixYaw(from.yaw, to.yaw, alpha), pitch: mix(from.pitch, to.pitch, alpha) };
+    });
+    const previousProjectiles = new Map(a.projectiles.map((projectile) => [projectile.id, projectile]));
+    const nextProjectiles = new Map(b.projectiles.map((projectile) => [projectile.id, projectile]));
+    const projectiles = latest.projectiles.map((projectile) => {
+      const from = previousProjectiles.get(projectile.id);
+      const to = nextProjectiles.get(projectile.id);
+      return from && to ? lerpPose(from, to, alpha) : to ?? projectile;
+    });
+    return { ...latest, players, projectiles };
+  }
+
+  connect();
+  return {
+    get id() { return id; },
+    get latency() { return latency; },
+    step({ yaw, pitch, x, z, jump, fire }) {
+      if (!predicted || socket.readyState !== WebSocket.OPEN) return;
+      jumpPulse ||= jump;
+      firePulse ||= fire && !previousFire;
+      previousFire = fire;
+      if (pending.length >= MAX_UNACKNOWLEDGED || socket.bufferedAmount) return;
+      const scale = Math.max(1, Math.hypot(x, z));
+      const command = {
+        t: 'input', seq: ++seq, life: predicted.life, yaw: yaw % (2 * Math.PI),
+        pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, pitch)),
+        x: x / scale, z: z / scale, jump: jumpPulse, fire: fire || firePulse,
+        firePressed: firePulse,
+      };
+      jumpPulse = false;
+      firePulse = false;
+      socket.send(JSON.stringify(command));
+      pending.push(command);
+      predicted = move(predicted, command, DT);
+    },
+    sample,
+    close() {
+      closed = true;
+      clearTimeout(reconnect);
+      reset();
+      socket?.close();
+    },
+  };
+}

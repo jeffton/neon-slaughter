@@ -1,0 +1,203 @@
+import assert from 'node:assert/strict';
+import { once } from 'node:events';
+import { test } from 'node:test';
+import { setInterval, setTimeout as delay } from 'node:timers/promises';
+import { WebSocket, WebSocketServer } from 'ws';
+import { createNetwork } from '../client/network.js';
+import { Game } from '../server/game.js';
+import { createArcServer } from '../server/main.js';
+import { DT } from '../shared/motion.js';
+
+const neutral = { yaw: 0, pitch: 0, x: 0, z: 0, fire: false, jump: false };
+
+async function until(get, description, timeout = 5000) {
+  for (let deadline = performance.now() + timeout; performance.now() < deadline;) {
+    const value = get();
+    if (value) return value;
+    await delay(10);
+  }
+  assert.fail(description);
+}
+
+async function listen(t, game) {
+  const app = createArcServer({ game });
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  return `ws://127.0.0.1:${app.server.address().port}/socket`;
+}
+
+async function connect(t, endpoint) {
+  const socket = new WebSocket(endpoint);
+  t.after(() => socket.terminate());
+  let id;
+  let state;
+  let seq = 0;
+  socket.on('message', (bytes) => {
+    const message = JSON.parse(bytes);
+    if (message.t === 'hello') id = message.id;
+    if (message.t === 'state') state = message;
+  });
+  await until(() => state && id, 'peer receives hello and initial state');
+  return {
+    socket,
+    get id() { return id; },
+    get state() { return state; },
+    get player() { return state.players.find((player) => player.id === id); },
+    send(input) {
+      socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: this.player.life, ...neutral, ...input }));
+      return seq;
+    },
+  };
+}
+
+async function drive(peer, ticks, getInput) {
+  const clock = setInterval(1000 * DT);
+  for (let i = 0; i < ticks; i++) {
+    await clock.next();
+    peer.send(getInput());
+  }
+  await clock.return();
+  peer.send(neutral);
+}
+
+function box(x, y, z, w, h, d) {
+  return { x, y, z, w, h, d, mat: 'steel' };
+}
+
+function aim(a, b) {
+  return Math.atan2(a.x - b.x, a.z - b.z);
+}
+
+function playerIn(state, id) {
+  return state.players.find((player) => player.id === id);
+}
+
+test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
+  const arena = {
+    boxes: [box(0, -0.5, 0, 30, 1, 30), box(0, 1.5, 0, 0.5, 3, 2)],
+    spawns: [{ x: -3, y: 0, z: 0 }, { x: 3, y: 0, z: 0 }],
+    pads: [{ id: 'lance-pad', x: -3, y: 0, z: 0, weapon: 'lance' },
+      { id: 'lance-pad-right', x: 3, y: 0, z: 0, weapon: 'lance' }],
+    navNodes: [],
+  };
+  const endpoint = await listen(t, new Game({ arena, bots: 0 }));
+  const a = await connect(t, endpoint);
+  const b = await connect(t, endpoint);
+  await until(() => a.player.weapon === 'lance' && b.player.weapon === 'lance', 'players collect authoritative lance');
+  assert.ok(a.state.pickups.every((pickup) => !pickup.active));
+  assert.ok(Math.abs(a.player.x - b.player.x) > 5, 'players spawn on opposite sides of cover');
+
+  const fire = (peer, target) => {
+    const angle = aim(peer.player, target.player);
+    const seq = peer.send({ yaw: angle, fire: true });
+    return until(() => peer.player.ack >= seq && peer.state.shots.find((shot) => shot.player === peer.id), 'receive authoritative shot');
+  };
+  const blocked = await fire(a, b);
+  assert.equal(blocked.hit, null);
+  assert.equal(b.player.hp, 100);
+  assert.ok(Math.abs(blocked.endX) < 0.3);
+  a.send(neutral);
+  await Promise.all([drive(a, 29, () => ({ z: -1 })), drive(b, 29, () => ({ z: -1 }))]);
+  await until(() => a.player.z > 3 && b.player.z > 3, 'both peers move past cover');
+  await delay(450);
+  const hit = await fire(a, b);
+  assert.notEqual(hit.id, blocked.id);
+  assert.equal(hit.hit, b.id);
+  a.send(neutral);
+  await until(() => b.player.hp < 100, 'target sees damage');
+  const previousLife = b.player.life;
+  await delay(900);
+  const kill = await fire(a, b);
+  assert.equal(kill.hit, b.id);
+  assert.equal(kill.kill, true);
+  const respawned = await until(() => b.player.life !== previousLife && b.player, 'target sees new life');
+  assert.equal(respawned.hp, 100);
+  assert.equal(respawned.deaths, 1);
+  await until(() => playerIn(a.state, b.id)?.life === respawned.life && a.player.kills === 1, 'attacker sees same respawn and kill');
+});
+
+async function impairedLink(t, endpoint) {
+  const relay = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  t.after(async () => {
+    for (const socket of relay.clients) socket.terminate();
+    await new Promise((resolve) => relay.close(resolve));
+  });
+  const link = { drop: false };
+  relay.on('connection', (client) => {
+    const server = new WebSocket(endpoint, { autoPong: false });
+    let snapshots = 0;
+    const forward = (socket, bytes, ms) => {
+      delay(ms).then(() => {
+        if (socket.readyState === WebSocket.OPEN) socket.send(bytes.toString());
+      });
+    };
+    client.on('message', (bytes) => forward(server, bytes, 45));
+    server.on('message', (bytes) => {
+      if (JSON.parse(bytes).t === 'state' && (link.drop || ++snapshots % 5 === 0)) return;
+      forward(client, bytes, 45);
+    });
+    server.on('ping', (bytes) => delay(90).then(() => {
+      if (server.readyState === WebSocket.OPEN) server.pong(bytes);
+    }));
+    client.on('close', () => server.terminate());
+    server.on('close', () => client.terminate());
+    server.on('error', () => client.terminate());
+  });
+  await once(relay, 'listening');
+  link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket`;
+  return link;
+}
+
+test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', async (t) => {
+  const game = new Game({ bots: 0 });
+  const endpoint = await listen(t, game);
+  const link = await impairedLink(t, endpoint);
+  const statuses = [];
+  let wire;
+  const client = createNetwork({ url: link.endpoint, onStatus: (status) => statuses.push(status), onState: (state) => { wire = state; } });
+  t.after(() => client.close());
+  const peer = await connect(t, endpoint);
+  const initial = await until(() => client.sample(), 'browser module receives server state');
+  const previousId = client.id;
+  const initialPlayer = playerIn(initial, previousId);
+  client.step({ ...neutral, x: 1 });
+  assert.ok(playerIn(client.sample(), previousId).x > initialPlayer.x, 'local movement present before any incoming ack');
+  assert.equal(playerIn(wire, previousId).x, initialPlayer.x);
+  await until(() => playerIn(wire, previousId).ack > initialPlayer.ack, 'local command acknowledged');
+  await until(() => client.latency !== null, 'application ping returns measured latency');
+  assert.ok(client.latency >= 80);
+  await until(() => game.inputs.get(previousId)?.rewindTicks >= 10, 'server-measured RTT reaches rewind history');
+  link.drop = true;
+  await until(() => statuses.at(-1) === 'disconnected', 'snapshot-only outage triggers reconnect', 6500);
+  link.drop = false;
+  assert.equal(client.sample(), null);
+  assert.equal(client.id, null);
+  await until(() => client.sample() && client.id !== previousId, 'link reconnects with a fresh player');
+  assert.equal(playerIn(client.sample(), client.id).ack, 0);
+  await until(() => !playerIn(peer.state, previousId), 'old identity disappears from peer snapshot');
+  assert.deepEqual(statuses, ['connecting', 'connected', 'disconnected', 'connecting', 'connected']);
+  const rejoined = client.id;
+  client.close();
+  await until(() => !playerIn(peer.state, rejoined), 'permanent close removes player from other peer');
+});
+
+test('ordinary input bursts preserve order and pulse edges while obsolete lives are ignored', async (t) => {
+  const game = new Game({ bots: 0 });
+  const received = [];
+  const applyInput = game.input.bind(game);
+  game.input = (id, command, receivedTick) => {
+    received.push({ ...command, tick: game.tick, receivedTick });
+    applyInput(id, command, receivedTick);
+  };
+  const peer = await connect(t, await listen(t, game));
+  peer.send({ life: peer.player.life - 1, fire: true });
+  for (let i = 0; i < 5; i++) peer.send({ x: 1, fire: i === 1, jump: i === 2 });
+  await until(() => peer.player.ack === 6, 'all five in-life commands arrive');
+  assert.deepEqual(received.map(({ seq, fire, jump }) => [seq, fire, jump]), [
+    [2, false, false], [3, true, false], [4, false, true], [5, false, false], [6, false, false],
+  ]);
+  assert.ok(received.every(({ receivedTick, tick }) => receivedTick <= tick));
+  assert.ok(received.some(({ receivedTick, tick }) => receivedTick < tick));
+  assert.ok(received.at(-1).tick - received[0].tick >= 4);
+});
