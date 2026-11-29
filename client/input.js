@@ -10,6 +10,7 @@ export function createInput(canvas) {
     fire = false,
     firePulse = false,
     jumpPulse = false,
+    touchJumpPulse = false,
     active = false,
     tx = 0,
     tz = 0,
@@ -47,14 +48,14 @@ export function createInput(canvas) {
     },
     shoot() { firePulse = true; },
     move(x, z) { tx = x; tz = z; },
-    jump(down) {
-      if (down) jumpPulse = true;
+    jump(down, cancelled) {
+      if (down || cancelled) touchJumpPulse = down;
     },
   });
   function clearInputs(keepWalking) {
     clearTouch(keepWalking);
     keys.clear();
-    fire = jumpPulse = firePulse = false;
+    fire = touchJumpPulse = jumpPulse = firePulse = false;
   }
   const clear = () => clearInputs(false);
   addEventListener("blur", clear);
@@ -106,11 +107,11 @@ export function createInput(canvas) {
         pitch,
         x: magnitude > WALK_DEAD_ZONE ? x / n : 0,
         z: magnitude > WALK_DEAD_ZONE ? z / n : 0,
-        jump: active && jumpPulse,
+        jump: active && (jumpPulse || touchJumpPulse),
         fire: active && (fire || !!padFire),
         firePressed: active && firePulse,
       };
-      jumpPulse = firePulse = false;
+      touchJumpPulse = jumpPulse = firePulse = false;
       return result;
     },
   };
