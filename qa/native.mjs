@@ -366,7 +366,7 @@ try {
       return [file.slice(dist.length + 1), await fileHash(file)];
     })));
   results.sourceStatus = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8' }).trim();
-  browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: [
+  browser = await chromium.launch({ channel: 'chromium', executablePath: process.env.CHROME_BIN, args: [
     '--enable-unsafe-swiftshader', '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
     '--disable-backgrounding-occluded-windows', '--no-proxy-server',
   ] });
