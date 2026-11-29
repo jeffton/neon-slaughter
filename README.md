@@ -1,6 +1,6 @@
-# ARC SPOOL
+# BRUISEWORKS
 
-A drop-in first-person deathmatch inside a magnetic freight exchange. The exchange stays open between kills. Your score is eliminations minus deaths for the current connection. A lone operator faces the exchange's machines; a second human switches the floor to human opponents.
+[Play BRUISEWORKS](https://bruiseworks.roybot.se/), a drop-in first-person deathmatch on a factory floor. Your score is eliminations minus deaths for the current connection. Two bots join a lone player; they leave when a second human arrives.
 
 ## Run locally
 

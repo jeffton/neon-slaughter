@@ -10,6 +10,8 @@ import { createNetwork } from "./network.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
+import { createWounds } from "./wounds.js";
+import "./wounds.css";
 import { finishArena } from "./finish.js";
 import { EYE_HEIGHT } from "../shared/motion.js";
 import { WEAPONS } from "../shared/weapons.js";
@@ -29,11 +31,20 @@ const camera = new THREE.PerspectiveCamera(
 camera.rotation.order = "YXZ";
 scene.add(camera);
 buildArena(scene);
-await finishArena(scene);
-const gun = createViewGun(camera);
-const input = createInput(renderer.domElement);
 const audio = createAudio();
+await Promise.all([finishArena(scene), audio.ready]);
+const gun = createViewGun(camera);
+let redrawMenu = true;
+function setMenuView() {
+  camera.position.set(-13, 4.6, 5.8);
+  camera.rotation.set(0.06, -0.99, 0, "YXZ");
+  gun.visible = false;
+  redrawMenu = true;
+}
+setMenuView();
+const input = createInput(renderer.domElement);
 const effects = createEffects(scene);
+const wounds = createWounds(document.querySelector("#hud"));
 const avatars = new Map();
 const seen = new Set();
 const remoteShots = new Map();
@@ -44,6 +55,7 @@ let net,
   lastFire = 0,
   lastLife,
   lastDeaths,
+  lastPose,
   authoritativeLife,
   gamepadStartHeld = false;
 let weapon = "stitch";
@@ -61,13 +73,15 @@ function flash(text, duration = 900) {
 function disconnect() {
   net?.close();
   net = null;
+  setMenuView();
   effects.reset();
+  wounds.clear();
+  lastPose = undefined;
   audio.suspend();
   input.clear();
   document.exitPointerLock?.();
   overlay.classList.remove("hidden");
-  document.querySelector("#start").firstChild.textContent =
-    "RETURN TO THE EXCHANGE ";
+  document.querySelector("#start").textContent = "PLAY";
   for (const obj of avatars.values()) scene.remove(obj);
   avatars.clear();
   lastLife = lastDeaths = authoritativeLife = undefined;
@@ -89,6 +103,8 @@ function enter(pointer = true) {
         if (status !== "connected") {
           input.clear();
           effects.reset();
+          wounds.clear();
+          lastPose = undefined;
           seen.clear();
           remoteShots.clear();
           for (const obj of avatars.values()) scene.remove(obj);
@@ -138,14 +154,14 @@ document.addEventListener("pointerlockchange", () => {
     input.clear();
     audio.suspend();
     overlay.classList.remove("hidden");
-    document.querySelector("#start").firstChild.textContent =
-      "RESUME THE EXCHANGE ";
+    document.querySelector("#start").textContent = "RESUME";
   }
 });
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
+  redrawMenu = true;
 });
 function frame(now) {
   requestAnimationFrame(frame);
@@ -169,7 +185,11 @@ function frame(now) {
         ? input.sample()
         : { ...input.angles, x: 0, z: 0, jump: false, fire: false };
       net.step(command);
-      if ((command.fire || command.firePressed) && net.sample() && now - lastFire >= fireRates[weapon]) {
+      if (
+        (command.fire || command.firePressed) &&
+        net.sample() &&
+        now - lastFire >= fireRates[weapon]
+      ) {
         lastFire = now;
         kick = 1;
         audio.shot(weapon);
@@ -181,12 +201,12 @@ function frame(now) {
   if (state) {
     const me = state.players.find((p) => p.id === net.id);
     if (me) {
-      if (lastLife === undefined || me.life !== lastLife) {
-        if (lastLife !== undefined && me.deaths > lastDeaths) {
-          audio.death();
-          audio.respawn();
-          flash("REASSEMBLED");
-        }
+      gun.visible = true;
+      if (lastLife !== undefined && me.deaths > lastDeaths) {
+        audio.death();
+        audio.respawn();
+      } else if (lastPose && me.hp < lastPose.hp) {
+        audio.injury();
       }
       lastLife = me.life;
       lastDeaths = me.deaths;
@@ -223,11 +243,32 @@ function frame(now) {
         avatars.delete(id);
         remoteShots.delete(id);
       }
+    let hit = false,
+      kill = false;
     for (const shot of state.shots || []) {
       if (seen.has(shot.id)) continue;
       seen.add(shot.id);
       if (seen.size > 1000) seen.delete(seen.values().next().value);
-      effects.shot(shot);
+      const target = shot.hit && state.players.find((p) => p.id === shot.hit);
+      const selfHit = me && shot.hit === me.id;
+      effects.shot(shot, {
+        local: shot.player === net.id,
+        target: !selfHit && !shot.kill ? target : undefined,
+        selfHit,
+      });
+      if (selfHit) {
+        const struck =
+          shot.weapon === "orb"
+            ? shot.kill
+              ? (lastPose ?? me)
+              : me
+            : { x: shot.endX, z: shot.endZ };
+        const bearing = Math.atan2(shot.x - struck.x, struck.z - shot.z);
+        const severity = shot.kill
+          ? 1
+          : Math.min(0.85, WEAPONS[shot.weapon].damage / 85);
+        wounds.hit(bearing, severity, shot.id, now / 1000);
+      }
       if (shot.player !== net.id && ids.has(shot.player)) {
         const previous = remoteShots.get(shot.player) ?? -Infinity;
         if (now - previous >= WEAPONS[shot.weapon].cooldown * 500) {
@@ -250,13 +291,17 @@ function frame(now) {
         }
       }
       if (shot.player === net.id && shot.hit && shot.hit !== net.id) {
-        audio.hit(shot.kill);
-        crosshair.classList.remove("hit", "kill");
-        void crosshair.offsetWidth;
-        crosshair.classList.add(shot.kill ? "kill" : "hit");
-        if (shot.kill) flash("FRAG CONFIRMED");
+        hit = true;
+        kill ||= shot.kill;
       }
     }
+    if (hit) {
+      audio.hit(kill);
+      crosshair.classList.remove("hit", "kill");
+      void crosshair.offsetWidth;
+      crosshair.classList.add(kill ? "kill" : "hit");
+    }
+    if (me) lastPose = { x: me.x, z: me.z, hp: me.hp };
     effects.update(state, dt, now / 1000);
   }
   if (!state)
@@ -266,9 +311,13 @@ function frame(now) {
     noticeUntil = 0;
   }
   kick = Math.max(0, kick - dt * 5);
-  renderer.render(scene, camera);
+  wounds.draw(input.angles.yaw, now / 1000);
+  if (net || redrawMenu) {
+    renderer.render(scene, camera);
+    redrawMenu = false;
+  }
 }
 const startButton = document.querySelector("#start");
-startButton.innerHTML = "ENTER THE EXCHANGE <span>↗</span>";
+startButton.textContent = "PLAY";
 startButton.disabled = false;
 requestAnimationFrame(frame);
