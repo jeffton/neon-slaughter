@@ -221,13 +221,14 @@ function frame(now) {
       if (!ids.has(id)) {
         scene.remove(obj);
         avatars.delete(id);
+        remoteShots.delete(id);
       }
     for (const shot of state.shots || []) {
       if (seen.has(shot.id)) continue;
       seen.add(shot.id);
       if (seen.size > 1000) seen.delete(seen.values().next().value);
       effects.shot(shot);
-      if (shot.player !== net.id) {
+      if (shot.player !== net.id && ids.has(shot.player)) {
         const previous = remoteShots.get(shot.player) ?? -Infinity;
         if (now - previous >= WEAPONS[shot.weapon].cooldown * 500) {
           remoteShots.set(shot.player, now);
