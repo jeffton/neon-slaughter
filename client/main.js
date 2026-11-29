@@ -4,6 +4,8 @@ import { createNetwork } from './network.js';
 import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createEffects } from './effects.js';
+import { EYE_HEIGHT } from '../shared/motion.js';
+import { WEAPONS } from '../shared/weapons.js';
 
 const scene = new THREE.Scene();
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -23,7 +25,7 @@ const avatars = new Map();
 const seen = new Set();
 let net, kick = 0, last = performance.now(), acc = 0, lastFire = 0, lastLife, lastDeaths;
 let weapon = 'stitch';
-const fireRates = { stitch: 140, fan: 650, lance: 800, orb: 500 };
+const fireRates = Object.fromEntries(Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]));
 const overlay = document.querySelector('#overlay');
 const notice = document.querySelector('#notice');
 const crosshair = document.querySelector('#crosshair');
@@ -35,6 +37,7 @@ function flash(text, duration = 900) {
 function disconnect() {
   net?.close();
   net = null;
+  effects.reset();
   input.clear();
   document.exitPointerLock?.();
   overlay.classList.remove('hidden');
@@ -45,9 +48,10 @@ function disconnect() {
 }
 document.querySelector('#start').onclick = () => {
   if (!net) net = createNetwork({ onStatus(status) {
-    if (status !== 'connected') input.clear();
+    if (status !== 'connected') { input.clear(); effects.reset(); }
     if (status === 'disconnected') flash('CONNECTION LOST', 3000);
   }});
+  net.start();
   overlay.classList.add('hidden');
   audio.start();
   input.start();
@@ -67,7 +71,7 @@ function frame(now) {
     if (net) {
       const command = input.sample();
       net.step(command);
-      if (command.fire && now - lastFire >= fireRates[weapon]) {
+      if (net.sample() && command.fire && now - lastFire >= fireRates[weapon]) {
         lastFire = now;
         kick = 1;
         audio.shot(weapon);
@@ -85,7 +89,7 @@ function frame(now) {
       }
       lastLife = me.life;
       lastDeaths = me.deaths;
-      camera.position.set(me.x, me.y + 1.6, me.z);
+      camera.position.set(me.x, me.y + EYE_HEIGHT, me.z);
       camera.rotation.y = input.angles.yaw;
       camera.rotation.x = input.angles.pitch;
       weapon = me.weapon;
@@ -121,6 +125,7 @@ function frame(now) {
     }
     effects.update(state, dt, now / 1000);
   }
+  if (!state) effects.update({ pickups: [], projectiles: [], time: 0 }, dt, now / 1000);
   if (noticeUntil && now > noticeUntil) { notice.textContent = ''; noticeUntil = 0; }
   kick = Math.max(0, kick - dt * 5);
   renderer.render(scene, camera);

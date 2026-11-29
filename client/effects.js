@@ -27,5 +27,12 @@ export function createEffects(scene) {
     const ids=new Set();for(const p of state.projectiles){ids.add(p.id);if(!projectiles.has(p.id)){const mesh=new THREE.Mesh(new THREE.SphereGeometry(.18,12,8),new THREE.MeshBasicMaterial({color:colors[p.weapon]||0xd898ff}));scene.add(mesh);projectiles.set(p.id,mesh)}projectiles.get(p.id).position.set(p.x,p.y,p.z)}for(const [id,mesh] of projectiles)if(!ids.has(id)){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose();projectiles.delete(id)}
     for(let i=temporary.length-1;i>=0;i--){const e=temporary[i];e.life-=dt;e.object.traverse(o=>{if(o.material)o.material.opacity=Math.max(0,e.life/e.total)});if(e.life<=0){scene.remove(e.object);e.object.traverse(o=>{o.geometry?.dispose();o.material?.dispose()});temporary.splice(i,1)}}
   }
-  return {shot,update};
+  function reset(){
+    for(const e of temporary){scene.remove(e.object);e.object.traverse(o=>{o.geometry?.dispose();o.material?.dispose()})}
+    temporary.length=0;
+    for(const mesh of projectiles.values()){scene.remove(mesh);mesh.geometry.dispose();mesh.material.dispose()}
+    projectiles.clear();
+    for(const {group,timer} of pickups.values()){group.visible=false;timer.visible=false}
+  }
+  return {shot,update,reset};
 }
