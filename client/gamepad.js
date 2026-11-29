@@ -102,6 +102,7 @@ export function bindGamepad() {
           controls,
           masked,
           activity: hasNewInput(controls, before),
+          jumpPressed: !!controls[4] && !before[4],
           start: !!((controls[4] || controls[6]) && !(before[4] || before[6])),
         });
       }
@@ -117,6 +118,9 @@ export function bindGamepad() {
         if (contender) selected = contender[0];
       }
       return pads.get(selected)?.start ?? false;
+    },
+    get jumpPressed() {
+      return pads.get(selected)?.jumpPressed ?? false;
     },
     get controls() {
       return pads.get(selected)?.controls ?? [];

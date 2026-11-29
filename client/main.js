@@ -77,12 +77,14 @@ let net,
   lastFire = -Infinity,
   spawnView,
   previousPlayers = [],
-  authoritativeLife;
+  authoritativeLife,
+  awaitingPointer = false;
 let weapon = "stitch";
 const fireRates = Object.fromEntries(
   Object.entries(WEAPONS).map(([id, value]) => [id, value.cooldown * 1000]),
 );
 const overlay = document.querySelector("#overlay");
+const startButton = document.querySelector("#start");
 const notice = document.querySelector("#notice");
 const crosshair = document.querySelector("#crosshair");
 const killsLabel = document.querySelector("#kills");
@@ -121,6 +123,7 @@ function clearRecord() {
 function disconnect() {
   net?.close();
   net = null;
+  clearPointerRequest();
   setMenuView();
   clearPresentation();
   clearRecord();
@@ -128,9 +131,9 @@ function disconnect() {
   input.clear();
   document.exitPointerLock?.();
   overlay.classList.remove("hidden", "playing");
-  document.querySelector("#start").textContent = "PLAY";
+  startButton.textContent = "PLAY";
 }
-function enter(pointer = true) {
+function beginPlay() {
   audio.start();
   if (!net)
     net = createNetwork({
@@ -197,10 +200,26 @@ function enter(pointer = true) {
         }
       },
     });
-  input.start(pointer);
+  input.start(false);
   overlay.classList.add("hidden", "playing");
 }
-document.querySelector("#start").onclick = () => enter(true);
+function clearPointerRequest() {
+  awaitingPointer = false;
+}
+function enter(pointer = true) {
+  if (!pointer || !matchMedia("(pointer:fine)").matches) {
+    clearPointerRequest();
+    beginPlay();
+  } else if (!awaitingPointer) {
+    awaitingPointer = true;
+    renderer.domElement.requestPointerLock()?.catch(clearPointerRequest);
+  }
+}
+overlay.addEventListener("click", (e) => {
+  if (net && overlay.classList.contains("playing")) enter();
+  else if (e.target === startButton) enter(e.pointerType !== "touch");
+});
+document.addEventListener("pointerlockerror", clearPointerRequest);
 const invertY = document.querySelector("#invert-y");
 const invertKey = "neon.invertY";
 function invertPreference(value) {
@@ -229,15 +248,18 @@ document.addEventListener("visibilitychange", () => {
   } else if (net && overlay.classList.contains("hidden")) audio.start();
 });
 addEventListener("keydown", (e) => {
-  if (e.code === "Escape" && net) disconnect();
+  if (e.code === "Escape" && !e.repeat && net) {
+    if (document.pointerLockElement) document.exitPointerLock();
+    else disconnect();
+  }
   if (e.code === "KeyM" && !e.repeat && overlay.classList.contains("hidden")) audio.toggleMute();
 });
 document.addEventListener("pointerlockchange", () => {
-  if (
-    net &&
-    !document.pointerLockElement &&
-    matchMedia("(pointer:fine)").matches
-  ) {
+  if (document.pointerLockElement === renderer.domElement) {
+    if (awaitingPointer) beginPlay();
+    else if (!net) document.exitPointerLock();
+    clearPointerRequest();
+  } else if (net && !document.pointerLockElement && matchMedia("(pointer:fine)").matches) {
     input.clear();
     deathBlink.cancel();
     corpses.clear();
@@ -245,7 +267,7 @@ document.addEventListener("pointerlockchange", () => {
     combatEvents.discard();
     audio.suspend();
     overlay.classList.remove("hidden");
-    document.querySelector("#start").textContent = "RESUME";
+    startButton.textContent = "RESUME";
   }
 });
 addEventListener("resize", () => {
@@ -417,7 +439,6 @@ function frame(now) {
     redrawMenu = false;
   }
 }
-const startButton = document.querySelector("#start");
 startButton.textContent = "PLAY";
 startButton.disabled = false;
 requestAnimationFrame(frame);

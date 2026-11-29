@@ -87,7 +87,7 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
     jumpButton.addEventListener(type, e => {
       if (e.pointerId !== jumping) return;
       jumping = undefined;
-      jump(false);
+      jump(false, type !== 'pointerup');
     });
   }
   return function clearTouch(keepWalking) {

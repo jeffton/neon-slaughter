@@ -8,9 +8,9 @@ export function createInput(canvas) {
   let yaw = 0,
     pitch = 0,
     fire = false,
-    jump = false,
     firePulse = false,
     jumpPulse = false,
+    touchJumpPulse = false,
     active = false,
     tx = 0,
     tz = 0,
@@ -24,7 +24,6 @@ export function createInput(canvas) {
     keys.add(e.code);
     if (e.code === "Space") {
       e.preventDefault();
-      jump = true;
       jumpPulse = true;
     }
   });
@@ -49,15 +48,14 @@ export function createInput(canvas) {
     },
     shoot() { firePulse = true; },
     move(x, z) { tx = x; tz = z; },
-    jump(down) {
-      jump = down;
-      if (down) jumpPulse = true;
+    jump(down, cancelled) {
+      if (down || cancelled) touchJumpPulse = down;
     },
   });
   function clearInputs(keepWalking) {
     clearTouch(keepWalking);
     keys.clear();
-    jump = fire = jumpPulse = firePulse = false;
+    fire = touchJumpPulse = jumpPulse = firePulse = false;
   }
   const clear = () => clearInputs(false);
   addEventListener("blur", clear);
@@ -86,9 +84,13 @@ export function createInput(canvas) {
     get angles() {
       return { yaw, pitch };
     },
-    pollGamepad: gamepad.poll,
+    pollGamepad() {
+      const start = gamepad.poll();
+      if (gamepad.jumpPressed && document.querySelector("#overlay").classList.contains("hidden")) jumpPulse = true;
+      return start;
+    },
     sample() {
-      const [walkX = 0, walkY = 0, lookX = 0, lookY = 0, padJump, padFire] = gamepad.controls;
+      const [walkX = 0, walkY = 0, lookX = 0, lookY = 0, , padFire] = gamepad.controls;
       yaw -= lookX * 0.045;
       movePitch(lookY * 0.035);
       let x =
@@ -108,11 +110,11 @@ export function createInput(canvas) {
         pitch,
         x: magnitude > WALK_DEAD_ZONE ? x / n : 0,
         z: magnitude > WALK_DEAD_ZONE ? z / n : 0,
-        jump: active && (jump || jumpPulse || !!padJump),
+        jump: active && (jumpPulse || touchJumpPulse),
         fire: active && (fire || !!padFire),
         firePressed: active && firePulse,
       };
-      jumpPulse = firePulse = false;
+      touchJumpPulse = jumpPulse = firePulse = false;
       return result;
     },
   };

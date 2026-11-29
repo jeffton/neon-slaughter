@@ -589,6 +589,7 @@ test('input recognizes taps and swipes, and ignores stale keyboard repeats after
   const stick = new EventTarget();
   stick.querySelector = () => ({ style: {} });
   const jump = new EventTarget();
+  jump.setPointerCapture = () => {};
   const window = new EventTarget();
   const document = new EventTarget();
   let playing = true;
@@ -640,6 +641,25 @@ test('input recognizes taps and swipes, and ignores stale keyboard repeats after
     key('Space');
     const fresh = input.sample();
     assert.deepEqual([fresh.z, fresh.jump], [1, true]);
+    key('Space', true);
+    assert.equal(input.sample().jump, false, 'holding and autorepeat do not re-arm jump');
+    window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'Space' }));
+    assert.equal(input.sample().jump, false);
+    key('Space');
+    window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'Space' }));
+    assert.equal(input.sample().jump, true, 'a complete tap between steps survives once');
+    assert.equal(input.sample().jump, false);
+
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      jump.dispatchEvent(event('pointerdown'));
+      jump.dispatchEvent(event(type));
+      assert.equal(input.sample().jump, type === 'pointerup', `touch ${type} before the sampling tick`);
+      assert.equal(input.sample().jump, false);
+    }
+    key('Space');
+    jump.dispatchEvent(event('pointerdown'));
+    jump.dispatchEvent(event('pointercancel'));
+    assert.equal(input.sample().jump, true, 'cancelled touch does not swallow a keyboard jump');
   } finally {
     for (const key of Object.keys(mock)) {
       if (original[key]) Object.defineProperty(globalThis, key, original[key]);

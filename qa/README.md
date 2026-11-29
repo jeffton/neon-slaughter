@@ -21,6 +21,10 @@ Arena-specific seeded fixtures explicitly use the original Dispatch map (`Game({
 
 Every server binds an ephemeral loopback port and uses the production HTTP and WebSocket code. Browser contexts have independent storage and connections. The default match covers the title screen, solo bots, peer arrival, pointer lock, keyboard and mouse, controller, touch, viewport changes, frame loss/delay/reconnect and leaving the match. A separate match uses two known spawns in the real arena to make the pickup, hit, frag, score and respawn repeatable. It doesn't change movement, damage, pickup timing, rendering, or match transport. The art route uses fixed initial spawn points, then real pointer/keyboard input through the underpass and both office exits.
 
+## Jump input
+
+Run `QA_DIST=dist QA_VIDEO=1 node qa/jump.mjs` for real Chromium keyboard and CDP-touch input plus a simulated standard gamepad. The local match records every authoritative takeoff and landing and all outgoing browser jump pulses. It covers a single Space release, held and repeated Space, actual blur/refocus while held, touch cancel and fresh presses. The two between-sample cases pause only the browser clock to prove the trusted events happened without a gameplay send in between. Use `QA_JUMP_CASE=single` to reproduce the old runaway jump; `QA_JUMP_ENGINE=webkit` runs just the independent WPE keyboard check by default (same local WPE paths as below).
+
 ## First-person hands
 
 `QA_DIST=dist QA_VIDEO=1 node qa/hands.mjs` captures the four foreground weapons in 393×695 portrait and 695×393 landscape (DPR 3), in open space and next to a wall. It uses real touch fire and verifies the authoritative shot and rendered recoil; `after-tap` stills may be after recoil has settled, so use the WebMs for peak motion. Open-lane samples also drive actual touch walking in Chromium or keyboard walking in WebKit. `QA_HANDS_CASE` selects one of `portrait-open`, `portrait-wall`, `landscape-open`, `landscape-wall`; `QA_HANDS_WEAPON` selects one weapon. Set `QA_HANDS_ENGINE=webkit` for WebKit, with `QA_WEBKIT_ROOT` and `QA_WEBKIT_COMPAT` for an existing compatible WPE installation, when needed.
