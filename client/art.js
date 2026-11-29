@@ -231,21 +231,21 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     creamMetal = 0x687e9c;
   const palette = {
     floor: beam,
-    wall: 0x242843,
-    deck: 0x404965,
-    bridge: 0x435276,
-    stair: 0x4b5678,
-    cargo: 0x715789,
-    case: 0x2f5975,
+    wall: 0x242743,
+    deck: 0x4d6480,
+    bridge: 0x536b86,
+    stair: 0x546d86,
+    cargo: 0x895a70,
+    case: 0x4d6b69,
     pier: steel,
-    office: 0x3d5673,
-    corridor: 0x38435d,
+    office: 0x3d5269,
+    corridor: 0x364158,
     roof: 0x455071,
   };
   for (const b of boxes) {
     const { x, y, z, w, h, d, mat } = b;
     bar(palette[mat], x, y, z, w, h, d);
-    if (mat === 'stair') bar(0x7885a4, x, h + 0.003, z + Math.sign(z) * 0.2, w, 0.012, 0.09);
+    if (mat === 'stair') bar(0x8394ad, x, h + 0.003, z + Math.sign(z) * 0.2, w, 0.012, 0.09);
     if (mat === 'cargo' || mat === 'case') {
       for (const s of [-1, 1]) {
         bar(beam, x + s * w * 0.36, y, z, 0.12, h + 0.035, d + 0.045);

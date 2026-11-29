@@ -52,16 +52,16 @@ function coat(material, field, box) {
         vec2 seam = abs(fract(tiled) - 0.5);
         float line = 1.0 - stamp(max(seam.x, seam.y), 0.49);
         float alternate = mod(dot(floor(tiled), vec2(1.0)), 2.0);
-        vec3 clay = vec3(0.047, 0.043, 0.093);
-        vec3 apron = vec3(0.023, 0.069, 0.098);
-        vec3 railBed = vec3(0.069, 0.029, 0.096);
+        vec3 concrete = vec3(0.079, 0.075, 0.086);
+        vec3 apron = vec3(0.042, 0.069, 0.076);
+        vec3 railBed = vec3(0.067, 0.051, 0.076);
         float central = 1.0 - stamp(abs(p.x), 8.25);
         float transfer = 1.0 - stamp(abs(p.z), 2.12);
         float loading = stamp(abs(p.z), 11.9);
-        paper = mix(apron, clay, central);
+        paper = mix(apron, concrete, central);
         paper = mix(paper, railBed, transfer);
         paper = mix(paper, paper * vec3(0.64, 0.79, 0.82), loading * central);
-        paper *= mix(0.92, 1.0, alternate) * mix(0.70, 1.0, line);
+        paper *= mix(0.96, 1.0, alternate) * mix(0.75, 1.0, line);
       }
       float lit = dot(n, vec3(-0.397, 0.794, 0.46));
       float fixture = max(field.r, max(field.g, field.b));
