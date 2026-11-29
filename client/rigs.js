@@ -171,6 +171,15 @@ export function updateAvatar(g, p, clock, viewpoint) {
   equip(a, p.weapon);
   a.animate(p.pitch, dt, d / dt, a.phase);
 }
+function cuffSection(points) {
+  return new T.LatheGeometry(points.map(([radius, y]) => new T.Vector2(radius, y)), 8, Math.PI / 8);
+}
+const gloveWrist = cuffSection([[0.054, -0.038], [0.057, -0.025], [0.054, 0.035], [0.042, 0.065], [0, 0.065]]);
+const tanBinding = cuffSection([[0.052, -0.061], [0.054, -0.055], [0.054, -0.038]]);
+const shortCuffEnd = cuffSection([[0, -0.064], [0.052, -0.061]]);
+const bracer = cuffSection([[0.058, -0.119], [0.061, -0.109], [0.056, -0.068], [0.052, -0.061]]);
+const sleeve = cuffSection([[0, -0.209], [0.05, -0.205], [0.059, -0.147], [0.058, -0.119]]);
+
 export function createViewGun(camera) {
   const g = new T.Group(),
     mount = new T.Group();
@@ -185,13 +194,14 @@ export function createViewGun(camera) {
       [-0.089, -0.093, -0.089, -0.65],
     ]) {
       add(bevel, seam, x, y, z, 0.115, 0.108, 0.14, 0, 0, rz);
-      add(casing, 0x5a4242, x, y - 0.085, z + 0.04, 0.095, 0.13, 0.13, -0.42, 0, rz);
-      add(casing, 0xb28a68, x, y - 0.108, z + 0.05, 0.11, 0.055, 0.13, -0.42, 0, rz);
+      const section = (geometry, color) => add(geometry, color, x, y - 0.085, z + 0.04, 1, 1, 1.18, -0.42, 0, rz);
+      section(gloveWrist, 0x5a4242);
+      section(tanBinding, 0xb28a68);
       for (let j = 0; j < 3; j++) add(bevel, 0x70606a, x - 0.042, y - 0.006, z - 0.031 + j * 0.033, 0.045, 0.055, 0.029, 0.16, 0, rz);
       if (x < 0) {
-        add(casing, 0x454258, x - 0.048, y - 0.17, z + 0.1, 0.112, 0.18, 0.14, -0.53, 0, -0.45);
-        add(casing, steel, x - 0.054, y - 0.15, z + 0.106, 0.117, 0.11, 0.13, -0.49, 0, -0.45);
-      }
+        section(bracer, steel);
+        section(sleeve, 0x454258);
+      } else section(shortCuffEnd, 0xb28a68);
     }
   });
   keepInFront(hands);
