@@ -138,13 +138,16 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     if (closed) return;
     const ws = socket = new WebSocket(endpoint);
     let lastStateAt = performance.now();
+    let waitingForClose = false;
     const ping = () => {
       if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount) return;
       pingSent = { n: ++pingSeq, at: performance.now() };
       ws.send(JSON.stringify({ t: 'ping', n: pingSent.n }));
     };
     pingTimer = setInterval(() => {
-      if (performance.now() - lastStateAt >= SNAPSHOT_TIMEOUT_MS) {
+      if (waitingForClose) disconnect(ws);
+      else if (performance.now() - lastStateAt >= SNAPSHOT_TIMEOUT_MS) {
+        waitingForClose = true;
         ws.close(4000, 'Snapshot timeout');
       } else ping();
     }, PING_MS);

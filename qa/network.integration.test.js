@@ -158,7 +158,7 @@ test('client stops reconnecting on inactivity and explicit rejoin starts a new s
   assert.ok(rejoined.sample().shots.every(shot => shot.player !== newId));
 });
 
-test('a queued AFK close wins over the snapshot watchdog', (t) => {
+test('watchdog gives a queued AFK close priority but reconnects when no close arrives', async (t) => {
   let watchdog;
   let ws;
   let now = 0;
@@ -173,13 +173,28 @@ test('a queued AFK close wins over the snapshot watchdog', (t) => {
   t.mock.method(performance, 'now', () => now);
   t.mock.property(globalThis, 'WebSocket', FakeSocket);
   const statuses = [];
-  const client = createNetwork({ url: 'ws://fixture', onStatus: status => statuses.push(status) });
-  t.after(() => client.close());
+  const connectClient = () => {
+    const client = createNetwork({ url: 'ws://fixture', onStatus: status => statuses.push(status) });
+    t.after(() => client.close());
+  };
+  connectClient();
   now = 60_000;
   watchdog();
   assert.equal(ws.closing, 4000);
   ws.dispatchEvent(new CloseEvent('close', { code: 4001 }));
   assert.deepEqual(statuses, ['connecting', 'inactive']);
+
+  connectClient();
+  now += 5000;
+  watchdog();
+  assert.equal(ws.closing, 4000);
+  assert.equal(statuses.at(-1), 'connecting');
+  const blackholed = ws;
+  now += 1000;
+  watchdog();
+  assert.equal(statuses.at(-1), 'disconnected');
+  await until(() => ws !== blackholed, 'watchdog reconnects without a WebSocket close event');
+  assert.deepEqual(statuses.slice(2), ['connecting', 'disconnected', 'connecting']);
 });
 
 test('authoritative transfer: cover blocks shots, pickup changes weapon, death respawns for both peers', async (t) => {
