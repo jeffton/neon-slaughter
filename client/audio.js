@@ -1,71 +1,105 @@
-export function createAudio() {
-  let ctx, master, muted = false;
+const urls = import.meta.glob("./assets/audio/*.wav", {
+  eager: true,
+  import: "default",
+  query: "?url",
+});
 
-  function voice(start, end, duration, type, volume, spatial, noise = false) {
-    if (!ctx || ctx.state !== "running") return;
-    const t = ctx.currentTime;
+const levels = {
+  stitch: 0.54,
+  fan: 0.71,
+  lance: 0.62,
+  orb: 0.70,
+  hit: 0.24,
+  kill: 0.46,
+  injury: 0.47,
+  death: 0.58,
+  respawn: 0.40,
+  pickup: 0.43,
+  exchange: 0.24,
+};
+
+function reportError(error) {
+  console.error("BRUISEWORKS audio", error);
+}
+
+export function createAudio() {
+  const clips = new Map();
+  const voices = new Set();
+  let ctx, master, ambience;
+  let wanted = false;
+  let muted = false;
+
+  const decoder = new OfflineAudioContext(1, 1, 32000);
+  const ready = Promise.all(Object.keys(levels).map(async (cue) => {
+    const response = await fetch(urls[`./assets/audio/${cue}.wav`]);
+    if (!response.ok) throw new Error(`${cue}: ${response.status}`);
+    clips.set(cue, await decoder.decodeAudioData(await response.arrayBuffer()));
+  }).map((decode) => decode.catch(reportError)));
+
+  function play(cue, spatial, delay = 0, loop = false) {
+    const buffer = clips.get(cue);
+    if (!wanted || ctx?.state !== "running" || !buffer || (muted && !loop)) return;
+    const source = ctx.createBufferSource();
     const gain = ctx.createGain();
     const pan = ctx.createStereoPanner();
     const distance = spatial?.distance ?? 0;
+    source.buffer = buffer;
+    source.loop = loop;
+    const attenuation = spatial ? 0.82 / (1 + (distance / 11) ** 1.5) : 1;
+    gain.gain.value = levels[cue] * attenuation;
     pan.pan.value = spatial?.pan ?? 0;
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(volume / (1 + distance * 0.14), t + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    gain.connect(pan).connect(master);
-    let source;
-    if (noise) {
-      const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
-      source = ctx.createBufferSource();
-      source.buffer = buffer;
-      const filter = ctx.createBiquadFilter();
-      filter.type = "bandpass";
-      filter.frequency.setValueAtTime(start, t);
-      filter.frequency.exponentialRampToValueAtTime(end, t + duration);
-      source.connect(filter).connect(gain);
-    } else {
-      source = ctx.createOscillator();
-      source.type = type;
-      source.frequency.setValueAtTime(start, t);
-      source.frequency.exponentialRampToValueAtTime(end, t + duration);
-      source.connect(gain);
-    }
-    source.start(t);
-    source.stop(t + duration);
+    source.connect(gain).connect(pan).connect(master);
+    if (!loop) voices.add(source);
+    source.onended = () => {
+      voices.delete(source);
+      source.disconnect();
+      gain.disconnect();
+      pan.disconnect();
+    };
+    source.start(ctx.currentTime + delay);
+    return source;
   }
 
   return {
-    start() {
+    ready,
+    async start() {
+      wanted = true;
       if (!ctx) {
-        ctx = new AudioContext();
+        ctx = new AudioContext({ latencyHint: "interactive" });
         master = ctx.createGain();
-        master.gain.value = muted ? 0 : 0.55;
-        master.connect(ctx.destination);
+        master.gain.value = muted ? 0 : 0.58;
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -5;
+        compressor.knee.value = 4;
+        compressor.ratio.value = 12;
+        compressor.attack.value = 0.001;
+        compressor.release.value = 0.08;
+        master.connect(compressor).connect(ctx.destination);
       }
-      ctx.resume();
+      try {
+        await Promise.all([ctx.resume(), ready]);
+        if (!ambience) ambience = play("exchange", undefined, 0, true);
+      } catch (error) {
+        reportError(error);
+      }
     },
-    suspend() { if (ctx) ctx.suspend(); },
+    suspend() {
+      wanted = false;
+      if (!ctx) return;
+      for (const voice of voices) voice.stop();
+      voices.clear();
+      ctx.suspend().catch(reportError);
+    },
     toggleMute() {
       muted = !muted;
-      if (master) master.gain.setTargetAtTime(muted ? 0 : 0.55, ctx.currentTime, 0.015);
+      if (master) master.gain.setTargetAtTime(muted ? 0 : 0.58, ctx.currentTime, 0.012);
       return muted;
     },
-    shot(weapon, spatial) {
-      const spec = {
-        orb: [230, 65, 0.24, "sine", 0.13, 650, 120],
-        lance: [1450, 350, 0.12, "sawtooth", 0.065, 2600, 500],
-        fan: [440, 100, 0.13, "triangle", 0.085, 1900, 350],
-      }[weapon] ?? [620, 140, 0.1, "triangle", 0.08, 1600, 450];
-      voice(...spec.slice(0, 5), spatial);
-      voice(spec[5], spec[6], spec[2] * 0.7, "sine", 0.045, spatial, true);
-    },
-    hit(kill) {
-      voice(kill ? 880 : 740, kill ? 1400 : 1050, kill ? 0.2 : 0.09, "sine", 0.09);
-      if (kill) voice(440, 700, 0.23, "triangle", 0.045);
-    },
-    death() { voice(380, 65, 0.4, "triangle", 0.1); },
-    respawn() { voice(260, 780, 0.22, "sine", 0.075); },
-    pickup() { voice(650, 1200, 0.13, "sine", 0.075); },
+    shot(weapon, spatial) { play(weapon, spatial); },
+    hit(kill) { play(kill ? "kill" : "hit"); },
+    injury() { play("injury"); },
+    death() { play("death"); },
+    respawn() { play("respawn", undefined, 0.16); },
+    pickup() { play("pickup"); },
   };
 }
