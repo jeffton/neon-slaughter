@@ -111,7 +111,8 @@ function verify(traces) {
   const neutral = [0, 0, false, false];
   assert.equal(traces.join.start, true);
   assert.equal(traces.held.start, false);
-  assert.deepEqual(flat(traces.held), [0, 1, true, true]);
+  assert.deepEqual(flat(traces.join), [0, 1, true, true]);
+  assert.deepEqual(flat(traces.held), [0, 1, true, false]);
   assert.equal(traces.freshSnapshot.x, 0.45);
   assert.ok(traces.freshSnapshot.yaw > traces.held.yaw);
   for (const key of ['disconnectBeforePoll', 'staleSlot', 'disconnectedObject', 'heldInactive', 'hidden', 'returnHeld', 'blurred', 'staleSameSlot', 'silentDisconnect']) {

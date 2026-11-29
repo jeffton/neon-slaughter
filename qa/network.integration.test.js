@@ -581,6 +581,14 @@ test('input recognizes taps and swipes, and ignores stale keyboard repeats after
     key('Space');
     const fresh = input.sample();
     assert.deepEqual([fresh.z, fresh.jump], [1, true]);
+    key('Space', true);
+    assert.equal(input.sample().jump, false, 'holding and autorepeat do not re-arm jump');
+    window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'Space' }));
+    assert.equal(input.sample().jump, false);
+    key('Space');
+    window.dispatchEvent(Object.assign(new Event('keyup'), { code: 'Space' }));
+    assert.equal(input.sample().jump, true, 'a complete tap between steps survives once');
+    assert.equal(input.sample().jump, false);
   } finally {
     for (const key of Object.keys(mock)) {
       if (original[key]) Object.defineProperty(globalThis, key, original[key]);
