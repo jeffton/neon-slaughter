@@ -36,7 +36,11 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
       canLook: e.clientX >= innerWidth / 2, dragged: false,
     });
   });
-  canvas.addEventListener('pointermove', track);
+  canvas.addEventListener('pointermove', e => {
+    if (!fingers.has(e.pointerId)) return;
+    for (const sample of e.getCoalescedEvents?.() ?? []) track(sample);
+    track(e);
+  });
   canvas.addEventListener('pointerup', e => {
     const finger = fingers.get(e.pointerId);
     if (!finger) return;
