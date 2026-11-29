@@ -84,8 +84,16 @@ function traceSocket(client, route) {
   client.cut = () => { close(); upstream.close({ code: 1012 }); route.close({ code: 1012 }); };
   route.onMessage(raw => forward(raw, upstream, 'out'));
   upstream.onMessage(raw => forward(raw, route, 'in'));
-  route.onClose((code, reason) => { close(); upstream.close({code, reason}); });
-  upstream.onClose((code, reason) => { close(); route.close({code, reason}); });
+  route.onClose((code, reason) => {
+    client.closes.push({ side: 'browser', code, reason });
+    close();
+    upstream.close({ code, reason });
+  });
+  upstream.onClose((code, reason) => {
+    client.closes.push({ side: 'server', code, reason });
+    close();
+    route.close({ code, reason });
+  });
 }
 
 export async function openClient(browser, origin, name, viewport, { mobile = false, videoDir } = {}) {
@@ -95,7 +103,7 @@ export async function openClient(browser, origin, name, viewport, { mobile = fal
   });
   const page = await context.newPage();
   const client = {
-    name, page, context, routes: [], joins: [], inputs: [], snapshots: [], errors: [],
+    name, page, context, routes: [], joins: [], closes: [], inputs: [], snapshots: [], errors: [],
     get last() { return this.snapshots.at(-1); },
     player(id = this.id) { return this.last?.players.find(player => player.id === id); },
     async go() {

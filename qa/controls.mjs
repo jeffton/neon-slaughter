@@ -65,11 +65,11 @@ export async function desktop(client, capture) {
   await page.keyboard.down(choice.key.slice(-1).toLowerCase());
   const walked = await until('authoritative player moves through keyboard', () => {
     const p = client.player();
-    return p.life === start.life && distance(p, start) > 1 && p;
+    return p?.life === start.life && distance(p, start) > 1 && p;
   });
   await page.keyboard.up(choice.key.slice(-1).toLowerCase());
   await page.keyboard.down('Space');
-  const jumped = await until('upward trajectory from Space', () => client.player().y > walked.y + 0.45 && client.player());
+  const jumped = await until('upward trajectory from Space', () => client.player()?.y > walked.y + 0.45 && client.player());
   await page.keyboard.up('Space');
   const beforeShot = lastShotId(client);
   await page.mouse.down();
@@ -92,7 +92,10 @@ export async function controller(client) {
   const beforeShot = lastShotId(client);
   await client.pad([x * 0.65, -z * 0.65, 0, 0], { 7: 1 });
   const shot = await until('controller R2 shoots', () => shotSince(client, beforeShot));
-  const moved = await until('controller analog movement is authoritative', () => distance(start, client.player()) > 1 && client.player());
+  const moved = await until('controller analog movement is authoritative', () => {
+    const p = client.player();
+    return p?.life === start.life && distance(start, p) > 1 && p;
+  });
   const yaw = client.inputs.at(-1).yaw;
   await client.pad([0, 0, -0.45, 0.34], { 0: 1 });
   const look = await until('controller right stick and A reach simulation', () => {
@@ -117,7 +120,7 @@ export async function mobile(client, capture) {
   await touch('touchMove', 1, sx + x * 32, sy - z * 32);
   const walked = await until('authoritative mobile stick move', () => {
     const p = client.player();
-    return p.life === start.life && distance(start, p) > 0.75 && p;
+    return p?.life === start.life && distance(start, p) > 0.75 && p;
   });
   const beforeShot = lastShotId(client);
   await touch('touchStart', 2, fx, fy);
@@ -139,8 +142,18 @@ export async function mobile(client, capture) {
   const raf = await frames(client);
   await page.setViewportSize({ width: 640, height: 360 });
   await page.waitForFunction(() => document.querySelector('canvas').width === innerWidth);
-  await layout(page, true);
+  const landscape = await layout(page, true);
+  const [lx, ly] = center(landscape.stick);
+  const landscapeBefore = client.player();
+  const direction = movement(landscapeBefore);
+  await touch('touchStart', 5, lx, ly);
+  await touch('touchMove', 5, lx + direction.x * 32, ly - direction.z * 32);
+  const landscapeAfter = await until('landscape stick moves same life', () => {
+    const p = client.player();
+    return p?.life === landscapeBefore.life && distance(landscapeBefore, p) > 0.75 && p;
+  });
+  await touch('touchEnd');
   await capture(client, 'mobile-landscape');
   const landscapeRaf = await frames(client);
-  return { meters: distance(start, walked), shot, look, raf, landscapeRaf };
+  return { meters: distance(start, walked), shot, look, landscapeMeters: distance(landscapeBefore, landscapeAfter), raf, landscapeRaf };
 }

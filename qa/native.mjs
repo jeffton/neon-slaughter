@@ -70,6 +70,7 @@ async function runDefaultMatch() {
   await until('both peers see the same two humans and no bots', () => a.player(b.id) && b.player(a.id) &&
     a.last.players.length === 2 && b.last.players.length === 2);
   assert.notEqual(a.id, b.id);
+  const peerIds = [a.id, b.id];
   results.desktop = await desktop(a, capture);
   stage = 'native pointer unlock / neutral modal / controller-only resume';
   await a.page.evaluate(() => document.exitPointerLock());
@@ -87,6 +88,19 @@ async function runDefaultMatch() {
   stage = 'portrait and landscape native touch';
   await b.page.bringToFront();
   results.touch = await mobile(b, capture);
+  assert.deepEqual([a.id, b.id], peerIds, 'ordinary desktop, controller and touch never reconnect');
+  stage = 'real browser main-thread stall holds connection';
+  const stallAck = b.player().ack;
+  for (let i = 0; i < 3; i++) {
+    await b.page.evaluate(() => {
+      const end = performance.now() + 180;
+      while (performance.now() < end) {}
+    });
+    await until('mobile continues ACKs after browser stall', () => b.id === peerIds[1] && b.player()?.ack > stallAck + i * 3);
+  }
+  assert.deepEqual([a.id, b.id], peerIds, 'browser stalls never disconnect either player');
+  assert.ok(!b.closes.some(close => close.code === 1008), 'client stalls never hit server input policy');
+  results.stall = { milliseconds: 180, repeats: 3, id: b.id, beforeAck: stallAck, afterAck: b.player().ack };
   stage = 'application WebSocket frame loss, delay, reconnect';
   const fault = startFault(b);
   const tick = b.last.tick;
@@ -126,10 +140,12 @@ async function runDefaultMatch() {
 async function runArt() {
   const views = [
     { name: 'floor', pose: { x: -2, y: 0, z: 12 }, aim: [-0.25, 0.15] },
-    { name: 'underpass', pose: { x: 0, y: 0, z: 3.3 }, travel: ['w', p => p.z < -2.5] },
+    { name: 'underpass', pose: { x: 0, y: 0, z: 3.3 }, travel: [['w', p => p.z < -2.5 && p.y < 0.05]] },
     { name: 'gallery', pose: { x: -13, y: 3, z: 5.8 }, aim: [-0.99, 0.06] },
-    { name: 'switch-room-side-exit', pose: { x: 7, y: 0, z: 10.35 }, travel: ['a', p => p.x < 3.7] },
-    { name: 'switch-room-rear-exit', pose: { x: 7, y: 0, z: 10.8 }, travel: ['s', p => p.z > 14.2] },
+    { name: 'gallery-crossing', pose: { x: -13, y: 3, z: 0 }, aim: [-Math.PI / 2, 0],
+      travel: [['w', p => p.x > -5 && p.y > 2.9]] },
+    { name: 'switch-room-side-exit', pose: { x: 7, y: 0, z: 10.35 }, travel: [['a', p => p.x < 3.7]] },
+    { name: 'switch-room-rear-exit', pose: { x: 7, y: 0, z: 10.8 }, travel: [['s', p => p.z > 14.2]] },
     { name: 'service-corridor', pose: { x: 17.7, y: 0, z: 2 }, aim: [1.14, 0.03] },
   ];
   for (const { name, pose, aim, travel } of views) {
@@ -154,10 +170,11 @@ async function runArt() {
     }
     await capture(a, 'arena-' + name);
     if (travel) {
-      const [key, reached] = travel;
-      await a.page.keyboard.down(key);
-      await until('walk through ' + name, () => reached(a.player()));
-      await a.page.keyboard.up(key);
+      for (const [key, reached] of travel) {
+        await a.page.keyboard.down(key);
+        await until(`walk through ${name} with ${key}`, () => reached(a.player()));
+        await a.page.keyboard.up(key);
+      }
       await capture(a, 'arena-' + name + '-walk');
     }
     await a.context.close();
@@ -165,7 +182,12 @@ async function runArt() {
 }
 
 async function runCombatMatch() {
-  const fixedSpawns = [{ x: -7, y: 0, z: -12.5, yaw: Math.PI }, { x: -7, y: 0, z: -8.7, yaw: 0 }];
+  const effectsRange = process.env.QA_EFFECTS_RANGE;
+  if (effectsRange) assert.ok(['close', 'normal'].includes(effectsRange), 'known effects encounter range');
+  const fixedSpawns = [
+    { x: -7, y: 0, z: effectsRange === 'normal' ? -14.4 : effectsRange === 'close' ? -11.2 : -12.5, yaw: Math.PI },
+    { x: -7, y: 0, z: effectsRange ? -10 : -8.7, yaw: 0 },
+  ];
   const origin = await createOrigin(new Game({ bots: 0, arena: { ...arena, spawns: fixedSpawns } }));
   const a = await client(origin, 'combat-a', desk);
   const b = await client(origin, 'combat-b', phone, true);
@@ -178,14 +200,15 @@ async function runCombatMatch() {
   const first = a.player();
   const victimLife = b.player().life;
   await a.page.waitForFunction(() => document.pointerLockElement === document.querySelector('canvas'));
-  await a.pad([0, -0.27, 0, 0]);
+  if (!effectsRange) await a.pad([0, -0.27, 0, 0]);
   const taken = await until('browser player collects FAN from inbound pad', () => {
     const pad = a.last.pickups.find(p => p.id === 'inbound');
     return !pad.active && a.player().weapon === 'fan' && pad;
   });
   await a.pad();
   await until('shooter settles before target', () => a.inputs.at(-1).z === 0 && a.player().ack > 10);
-  assert.ok(a.player().z - b.player().z > 1.2, 'target remains in front of shooter');
+  const encounterMeters = distance(a.player(), b.player());
+  assert.ok(a.player().z - b.player().z > 0.6, 'target remains in front of shooter');
   await a.page.waitForFunction(() => document.querySelector('#weapon').textContent.trim().toUpperCase() === 'FAN');
   await capture(a, 'combat-encounter');
   await a.page.mouse.down();
@@ -196,6 +219,10 @@ async function runCombatMatch() {
   await b.page.waitForFunction(() => /^\s*-1\b/.test(document.querySelector('#score').textContent));
   await capture(a, 'combat-frag');
   await capture(b, 'combat-respawn');
+  if (effectsRange) {
+    results.combat = { encounterMeters, kill };
+    return;
+  }
   stage = 'real pickup timer and respawn movement';
   await a.page.keyboard.down(first.z < -10 ? 'w' : 's');
   await until('shooter vacates inbound pad', () => Math.abs(a.player().z + 10) > 1.2);
@@ -212,7 +239,7 @@ async function runCombatMatch() {
   await b.pad([0.75, 0, 0, 0]);
   await until('victim can move after respawn', () => distance(b.player(), respawn) > 1 && b.player().life === respawn.life);
   await b.pad();
-  results.combat = { kill, padReadyAt: taken.readyAt, padObservedAt: restored, respawnLife: respawn.life,
+  results.combat = { encounterMeters, kill, padReadyAt: taken.readyAt, padObservedAt: restored, respawnLife: respawn.life,
     players: [a.player(), b.player()] };
 }
 
@@ -231,8 +258,12 @@ try {
     '--disable-backgrounding-occluded-windows', '--no-proxy-server',
   ] });
   results.chromium = browser.version();
+  const cdp = await browser.newBrowserCDPSession();
+  const { gpu } = await cdp.send('SystemInfo.getInfo');
+  results.renderer = gpu.auxAttributes?.glRenderer;
+  await cdp.detach();
   if (process.env.QA_ART_ONLY) await runArt();
-  else if (process.env.QA_COMBAT_ONLY) await runCombatMatch();
+  else if (process.env.QA_COMBAT_ONLY || process.env.QA_EFFECTS_RANGE) await runCombatMatch();
   else {
     await runDefaultMatch();
     await runCombatMatch();
@@ -255,7 +286,7 @@ try {
       await video.saveAs(join(dir, `${c.name}.webm`));
       await video.delete();
     }
-    results.clients.push({ name: c.name, network: c.joins, errors: c.errors,
+    results.clients.push({ name: c.name, network: c.joins, closes: c.closes, errors: c.errors,
       last: c.last, lastInput: c.inputs.at(-1) });
   }
   if (browser) await browser.close();
