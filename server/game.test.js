@@ -4,6 +4,7 @@ import * as arena from '../shared/arena.js';
 import { DT, move, PLAYER_RADIUS, standable } from '../shared/motion.js';
 import { botBrain, botInput } from './bots.js';
 import { Game } from './game.js';
+import { DEATH_TICKS } from '../shared/death.js';
 
 const box = (x, y, z, w, h, d) => ({ x, y, z, w, h, d });
 const floor = box(0, -1, 0, 100, 2, 100);
@@ -90,12 +91,14 @@ test('same-step fire allows trades; stale triggers and orbs cannot survive playe
   input(g, 'a', 1, { fire: true });
   input(g, 'b', 1, { fire: true, yaw: Math.PI });
   const state = g.step();
-  assert.deepEqual(state.players.map(p => [p.hp, p.kills, p.deaths]), [[100, 1, 1], [100, 1, 1]]);
+  assert.deepEqual(state.players.map(p => [p.hp, p.kills, p.deaths]), [[0, 1, 1], [0, 1, 1]]);
   g.input('a', { seq: 2, life: oldLife, ...controls({ fire: true, z: 1 }) });
   g.step();
   assert.equal(player(g, 'a').ack, 1);
   assert.equal(g.snapshot().shots.length, 2);
 
+  advance(g, DEATH_TICKS - 1);
+  assert.ok(g.snapshot().players.every(p => p.hp === 100 && p.respawnAt === 0));
   player(g, 'a').weapon = 'orb';
   input(g, 'a', 3, { fire: true });
   assert.equal(g.step().projectiles.length, 1);
@@ -121,6 +124,7 @@ test('rewind is bounded, wall first, and rejects a respawned life', () => {
   assert.ok(Math.abs(wall.snapshot().shots[0].endZ + 2.9) < 1e-8);
   const respawned = recorded();
   respawned.damage(player(respawned, 'b'), 100, 'a');
+  advance(respawned, DEATH_TICKS);
   Object.assign(player(respawned, 'b'), pose(0, -6));
   input(respawned, 'a', 1, { fire: true });
   assert.equal(respawned.step().players[1].hp, 100);
@@ -131,9 +135,61 @@ test('rewind is bounded, wall first, and rejects a respawned life', () => {
   assert.equal(old.step().players[1].hp, 100);
 });
 
+test('dead players freeze, cannot block rewind or consume pickups, and need new-life input', () => {
+  const g = duel({ pads: [{ id: 'fan', ...pos(0, -6), weapon: 'fan' }] });
+  g.pads[0].active = false;
+  g.pads[0].readyAt = 8;
+  g.join('c');
+  Object.assign(player(g, 'c'), pose(0, -10));
+  g.setLatency('a', 1e6);
+  advance(g, 7);
+  const before = { ...player(g, 'b') };
+  input(g, 'b', 1, { z: 1, jump: true, fire: true });
+  assert.equal(g.damage(player(g, 'b'), 100, 'a'), true);
+  assert.equal(g.damage(player(g, 'b'), 100, 'a'), false);
+  input(g, 'a', 1, { fire: true });
+  const state = g.step();
+  assert.equal(player(g, 'c').hp, 81);
+  assert.equal(state.pickups[0].active, true);
+  assert.equal(state.shots.some(s => s.player === 'b'), false);
+  input(g, 'b', 2, { yaw: 1, z: 1, fire: true });
+  advance(g, DEATH_TICKS - 2);
+  const dead = player(g, 'b');
+  assert.deepEqual([dead.x, dead.y, dead.z, dead.yaw, dead.life], [before.x, before.y, before.z, before.yaw, before.life]);
+  assert.deepEqual([dead.hp, dead.deaths, dead.respawnAt, player(g, 'a').kills], [0, 1, g.tick + 1, 1]);
+  g.step();
+  const spawned = { ...player(g, 'b') };
+  assert.equal(spawned.respawnAt, 0);
+  assert.notEqual(spawned.life, before.life);
+  g.input('b', { seq: 3, life: before.life, ...controls({ z: 1, fire: true, jump: true }) });
+  g.step();
+  assert.deepEqual([player(g, 'b').x, player(g, 'b').z], [spawned.x, spawned.z]);
+  assert.equal(g.snapshot().shots.some(s => s.player === 'b'), false);
+  input(g, 'b', 4, { z: 1, fire: true });
+  g.step();
+  assert.equal(player(g, 'b').ack, 4);
+  assert.ok(g.snapshot().shots.some(s => s.player === 'b'));
+  advance(g, DEATH_TICKS + 1);
+  assert.equal(player(g, 'b').life, spawned.life);
+});
+
+test('leaving during death cancels respawn for humans and removed solo bots', () => {
+  const g = fixture({}, 1);
+  g.join('a');
+  g.damage(player(g, 'bot:0'), 100, 'a');
+  g.join('b');
+  g.damage(player(g, 'b'), 100, 'a');
+  g.leave('b');
+  const life = player(g, 'bot:0').life;
+  advance(g, DEATH_TICKS);
+  assert.equal(player(g, 'b'), undefined);
+  assert.equal(player(g, 'bot:0').life, life);
+});
+
 test('respawn prefers covered candidates at equal crowd counts and avoids occupied footprints', () => {
   const g = duel({ boxes: [floor, box(0, 1.5, 0, 2, 3, 0.2)], spawns: [pos(0, 7), pos(9, -6)] });
   g.damage(player(g, 'a'), 100, 'b');
+  advance(g, DEATH_TICKS);
   assert.equal(player(g, 'a').z, 7);
   const crowded = fixture({ spawns: [pos(0, 0)], boxes: [floor, box(1.2, 1.5, 0, 0.5, 3, 2)] });
   crowded.join('a');

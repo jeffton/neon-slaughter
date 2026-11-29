@@ -8,6 +8,7 @@ import { createNetwork } from '../client/network.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { DT } from '../shared/motion.js';
+import { DEATH_TICKS } from '../shared/death.js';
 
 const neutral = { yaw: 0, pitch: 0, x: 0, z: 0, fire: false, jump: false };
 
@@ -112,7 +113,17 @@ test('authoritative transfer: cover blocks shots, pickup changes weapon, death r
   const kill = await fire(a, b);
   assert.equal(kill.hit, b.id);
   assert.equal(kill.kill, true);
+  const { respawnAt, x, z } = await until(() => b.player.respawnAt && b.player, 'target sees dead phase');
+  assert.equal(b.player.life, previousLife);
+  assert.equal(b.player.hp, 0);
+  assert.equal(b.player.deaths, 1);
+  const stale = b.send({ x: 1, fire: true, jump: true });
+  assert.ok(respawnAt - b.state.tick >= DEATH_TICKS - 2);
+  await until(() => b.state.tick >= respawnAt - 4, 'old inputs reach the dead player');
+  assert.deepEqual([b.player.x, b.player.z], [x, z]);
+  assert.ok(b.player.ack < stale);
   const respawned = await until(() => b.player.life !== previousLife && b.player, 'target sees new life');
+  assert.equal(respawned.respawnAt, 0);
   assert.equal(respawned.hp, 100);
   assert.equal(respawned.deaths, 1);
   await until(() => playerIn(a.state, b.id)?.life === respawned.life && a.player.kills === 1, 'attacker sees same respawn and kill');
@@ -153,6 +164,32 @@ async function impairedLink(t, endpoint) {
   link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket`;
   return link;
 }
+
+test('client discards speculative motion and fire at the death and spawn snapshots', async (t) => {
+  const game = new Game({ bots: 0 });
+  const endpoint = await listen(t, game);
+  const link = await impairedLink(t, endpoint);
+  let wire;
+  const client = createNetwork({ url: link.endpoint, onState: (state) => { wire = state; } });
+  t.after(() => client.close());
+  await until(() => client.sample(), 'initial state');
+  const id = client.id;
+  const oldLife = playerIn(wire, id).life;
+  client.step({ ...neutral, x: 1 });
+  client.step({ ...neutral, x: 1, firePressed: true, jump: true });
+  game.damage(game.players.get(id), 100);
+  await until(() => playerIn(wire, id).respawnAt, 'dead snapshot');
+  const dead = playerIn(wire, id);
+  assert.deepEqual(playerIn(client.sample(), id), dead);
+  for (let i = 0; i < 10; i++) client.step({ ...neutral, x: 1, fire: true, jump: true });
+  assert.deepEqual(playerIn(client.sample(), id), dead);
+  await until(() => playerIn(wire, id).life !== oldLife, 'spawn snapshot');
+  assert.deepEqual(playerIn(client.sample(), id), playerIn(wire, id));
+  client.step(neutral);
+  const packet = await until(() => link.inputs.find((p) => p.life !== oldLife), 'fresh input arrives');
+  assert.deepEqual([packet.x, packet.jump, packet.fire, packet.firePressed], [0, false, false, false]);
+  assert.equal(link.inputs.filter((p) => p.life === oldLife).length, 1);
+});
 
 test('prediction and fresh reconnect through 90 ms RTT and skipped snapshots', async (t) => {
   const game = new Game({ bots: 0 });

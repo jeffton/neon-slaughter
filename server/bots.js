@@ -96,7 +96,7 @@ export function botInput(bot, brain, players, pads, arena, tick) {
   let canSee = false;
   let score = Infinity;
   for (const p of players.values()) {
-    if (p.id === bot.id) continue;
+    if (p.id === bot.id || p.respawnAt) continue;
     const line = visible(bot, p, arena.boxes);
     const cost = distance(bot, p) + (line ? 0 : 12);
     if (cost < score) {

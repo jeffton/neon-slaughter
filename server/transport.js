@@ -108,7 +108,7 @@ export function attachTransport(server, game) {
       }
       if (command.t === 'ping') {
         peer.pong = command.n;
-      } else if (command.seq > peer.seq && command.life === peer.life) {
+      } else if (!peer.dead && command.seq > peer.seq && command.life === peer.life) {
         peer.seq = command.seq;
         command.receivedTick = game.tick;
         command.firePressed ||= (command.fire && !peer.fire) || (peer.pending?.firePressed ?? false);
@@ -138,13 +138,14 @@ export function attachTransport(server, game) {
       game.input(peer.id, command, command.receivedTick);
     }
     const state = game.step();
-    const lives = new Map(state.players.map(({ id, life }) => [id, life]));
     for (const peer of peers.values()) {
-      const life = lives.get(peer.id);
-      if (life !== peer.life) {
+      const { life, respawnAt } = game.players.get(peer.id);
+      const dead = Boolean(respawnAt);
+      if (life !== peer.life || dead !== peer.dead) {
         peer.pending = null;
         peer.fire = false;
         peer.life = life;
+        peer.dead = dead;
       }
     }
     if (state.tick % SNAPSHOT_EVERY || !peers.size) return;

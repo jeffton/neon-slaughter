@@ -1,5 +1,6 @@
 import * as defaultArena from '../shared/arena.js';
 import { DT, EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, coverDistance, move, rayBox, standable } from '../shared/motion.js';
+import { DEATH_TICKS } from '../shared/death.js';
 import { direction, STARTER, WEAPONS } from '../shared/weapons.js';
 import { botBrain, botInput } from './bots.js';
 
@@ -38,8 +39,8 @@ function spawnCandidates(arena, rivals) {
   const safe = [...neighbors, ...arena.navNodes].filter(s => standable(s, arena.boxes) && !occupied(s, rivals));
   return safe.length ? safe : arena.spawns;
 }
-const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded }) =>
-  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded });
+const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt }) =>
+  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt });
 
 export class Game {
   constructor({ bots = 2, arena = defaultArena } = {}) {
@@ -106,7 +107,7 @@ export class Game {
     const queue = this.inputs.get(id);
     const p = this.players.get(id);
     const { seq, life, yaw, pitch, x, z, jump, fire, firePressed } = msg;
-    if (!queue || !Number.isSafeInteger(seq) || seq <= (queue.pending?.seq ?? p.ack)
+    if (!queue || p.respawnAt || !Number.isSafeInteger(seq) || seq <= (queue.pending?.seq ?? p.ack)
       || life !== p.life || ![yaw, pitch, x, z].every(Number.isFinite)) return;
     queue.pending = {
       seq, yaw: Math.atan2(Math.sin(yaw), Math.cos(yaw)), pitch: clamp(pitch, Math.PI / 2 - 0.001),
@@ -132,7 +133,7 @@ export class Game {
   }
 
   spawn(p) {
-    const rivals = [...this.players.values()].filter(rival => rival.id !== p.id);
+    const rivals = [...this.players.values()].filter(rival => rival.id !== p.id && !rival.respawnAt);
     const spawns = spawnCandidates(this.arena, rivals);
     let selected;
     let fewest = Infinity;
@@ -160,29 +161,30 @@ export class Game {
     const yaw = selected.yaw ?? Math.atan2(selected.x, selected.z);
     Object.assign(p, {
       x: selected.x, y: selected.y, z: selected.z, yaw, pitch: 0, hp: 100, vy: 0, grounded: false,
-      weapon: STARTER, life: ++this.life, readyAt: this.tick,
+      weapon: STARTER, life: ++this.life, readyAt: this.tick, respawnAt: 0,
     });
-    const queue = this.inputs.get(p.id);
-    if (queue) {
-      if (queue.pending) {
-        p.ack = queue.pending.seq;
-        p.ackTick = this.tick;
-      }
-      queue.pending = null;
-      queue.current = neutral(yaw);
-      queue.lastTick = -Infinity;
-    }
     const brain = this.brains.get(p.id);
     if (brain) Object.assign(brain, { nextRoute: 0, finish: -1, path: [], lastPosition: null });
   }
 
+  clearInput(p) {
+    const queue = this.inputs.get(p.id);
+    if (!queue) return;
+    queue.pending = null;
+    queue.current = neutral(p.yaw);
+    queue.lastTick = -Infinity;
+  }
+
   damage(p, amount, player) {
-    p.hp -= amount;
+    if (p.respawnAt) return false;
+    p.hp = Math.max(0, p.hp - amount);
     if (p.hp > 0) return false;
     const attacker = this.players.get(player);
     if (attacker && attacker.id !== p.id) attacker.kills++;
     p.deaths++;
-    this.spawn(p);
+    p.respawnAt = this.tick + DEATH_TICKS;
+    p.vy = 0;
+    this.clearInput(p);
     return true;
   }
 
@@ -191,7 +193,7 @@ export class Game {
       if (!pad.active && this.tick >= pad.readyAt) pad.active = true;
       if (!pad.active) continue;
       for (const p of this.players.values()) {
-        if (Math.abs(p.y - pad.y) > 1 || Math.hypot(p.x - pad.x, p.z - pad.z) > 0.85) continue;
+        if (p.respawnAt || Math.abs(p.y - pad.y) > 1 || Math.hypot(p.x - pad.x, p.z - pad.z) > 0.85) continue;
         p.weapon = pad.weapon;
         pad.readyAt = this.tick + TICK_RATE * PICKUP_SECONDS;
         pad.active = false;
@@ -215,6 +217,8 @@ export class Game {
     let hit = null;
     for (const p of players) {
       if (p.id === owner) continue;
+      const current = this.players.get(p.id);
+      if (!current || current.respawnAt || current.life !== p.life) continue;
       const length = rayBox(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, body(p), distance);
       if (length < distance) {
         distance = length;
@@ -257,7 +261,7 @@ export class Game {
   resolve(impacts) {
     for (const { player, weapon, origin, end, id, life } of impacts) {
       const target = this.players.get(id);
-      const valid = target && target.life === life ? target : null;
+      const valid = target && !target.respawnAt && target.life === life ? target : null;
       const kill = valid ? this.damage(target, WEAPONS[weapon].damage, player) : false;
       this.shot(player, weapon, origin, end, valid, kill);
     }
@@ -268,6 +272,7 @@ export class Game {
     const impact = point(contact, orb.dir, -0.015);
     const victims = [...this.players.values()];
     for (const p of victims) {
+      if (p.respawnAt) continue;
       const x = p.x - impact.x;
       const y = p.y + PLAYER_HEIGHT / 2 - impact.y;
       const z = p.z - impact.z;
@@ -281,9 +286,14 @@ export class Game {
     this.shot(orb.player, orb.weapon, impact, contact, null, false);
   }
 
+  liveProjectile(orb) {
+    const owner = this.players.get(orb.player);
+    return owner && !owner.respawnAt && owner.life === orb.life;
+  }
+
   advanceProjectiles() {
     this.projectiles = this.projectiles.filter(orb => {
-      if (this.players.get(orb.player)?.life !== orb.life) return false;
+      if (!this.liveProjectile(orb)) return false;
       const range = Math.min(WEAPONS[orb.weapon].speed * DT, orb.range);
       const trace = this.trace(orb, orb.dir, range, this.players.values(), orb.player);
       if (trace.distance < range) {
@@ -300,18 +310,22 @@ export class Game {
     this.tick++;
     const actions = [];
     for (const old of this.players.values()) {
+      if (old.respawnAt) continue;
       const cmd = this.command(old);
       const p = move(old, cmd, DT, this.arena.boxes);
       this.players.set(p.id, p);
       if (p.y < -8) this.damage(p, p.hp);
-      else if (cmd.fire) actions.push({ p, life: p.life, cmd });
+      else if (cmd.fire) actions.push({ p, cmd });
     }
     this.pickups();
     this.advanceProjectiles();
     const impacts = [];
-    for (const { p, life, cmd } of actions) if (p.life === life) this.fire(p, cmd, impacts);
+    for (const { p, cmd } of actions) if (!p.respawnAt) this.fire(p, cmd, impacts);
     this.resolve(impacts);
-    this.projectiles = this.projectiles.filter(orb => this.players.get(orb.player)?.life === orb.life);
+    this.projectiles = this.projectiles.filter(orb => this.liveProjectile(orb));
+    for (const p of this.players.values()) {
+      if (p.respawnAt && this.tick >= p.respawnAt) this.spawn(p);
+    }
     this.history.push({ tick: this.tick, players: [...this.players.values()].map(serialize) });
     if (this.history.length > HISTORY_TICKS + 1) this.history.shift();
     this.shots = this.shots.filter(s => s.tick > this.tick - FX_TICKS);

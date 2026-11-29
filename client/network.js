@@ -77,7 +77,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     if (latest && state.tick <= latest.tick) return;
     const local = state.players.find((player) => player.id === id);
     if (!local) return;
-    const sameLife = predicted?.life === local.life;
+    const sameLife = predicted?.life === local.life && !local.respawnAt && !predicted.respawnAt;
     pending = sameLife ? pending.filter((group) => group.seq >= local.ack) : [];
     let next = local;
     for (const group of pending) {
@@ -97,6 +97,8 @@ export function createNetwork({ url, onState, onStatus } = {}) {
       movement = undefined;
       jumpPulse = false;
       firePulse = false;
+      previousFire = false;
+      nextInputAt = -Infinity;
     }
     predicted = next;
     const first = !latest;
@@ -176,6 +178,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         const delta = correctionAt(now);
         return { ...predicted, x: predicted.x + delta.x, y: predicted.y + delta.y, z: predicted.z + delta.z };
       }
+      if (player.respawnAt) return player;
       const from = positions.get(player.id);
       const to = nextPositions.get(player.id);
       if (!to || to.life !== player.life) {
@@ -201,7 +204,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
     get latency() { return latency; },
     get movement() { return movement; },
     step({ yaw, pitch, x, z, jump, fire, firePressed }) {
-      if (!predicted || socket.readyState !== WebSocket.OPEN) return;
+      if (!predicted || predicted.respawnAt || socket.readyState !== WebSocket.OPEN) return;
       jumpPulse ||= jump;
       firePulse ||= firePressed || (fire && !previousFire);
       previousFire = fire;
