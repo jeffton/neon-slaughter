@@ -9,8 +9,8 @@ import { chromium } from 'playwright';
 import * as arena from '../shared/arena.js';
 import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
-import { distance, openClient, startFault, until } from './browser.mjs';
-import { controller, desktop } from './controls.mjs';
+import { distance, openClient, startFault, startTouch, until } from './browser.mjs';
+import { controller, desktop, layout, movement } from './controls.mjs';
 import { mobile, touchCombat } from './touch.mjs';
 import { runVisuals, score } from './visual.mjs';
 
@@ -131,18 +131,24 @@ async function runDefaultMatch() {
   assert.ok(!b.closes.some(close => close.code === 1008), 'client stalls never hit server input policy');
   results.stall = { milliseconds: 180, repeats: 3, id: b.id, beforeAck: stallAck, afterAck: b.player().ack };
   stage = 'application WebSocket frame loss, delay, reconnect';
+  const { stick } = await layout(b.page, true);
+  const cx = stick.x + stick.width / 2;
+  const cy = stick.y + stick.height / 2;
+  const touch = startTouch(b);
   const fault = startFault(b);
   const tick = b.last.tick;
   const ack = b.player().ack;
   const original = b.player();
-  await b.pad([0.55, 0, -0.4, 0]);
+  const { x, z } = movement(original);
+  await touch('touchStart', 1, cx, cy);
+  await touch('touchMove', 1, cx + x * 30, cy - z * 30);
   await until('impaired connection keeps ticking and acknowledges real commands', () =>
     b.last.tick > tick + 75 && b.player().ack > ack + 30 && fault.dropped.in > 0 && fault.dropped.out > 0);
   const impairedMeters = distance(original, b.player());
   assert.ok(impairedMeters > 0.55, 'impaired inputs still move player in the authoritative arena');
   b.fault = undefined;
-  await b.pad();
   const before = b.inputs.at(-1).seq;
+  await touch('touchEnd', 1);
   const neutral = await until('post-fault neutral command transmitted', () => {
     const cmd = b.inputs.at(-1);
     return cmd.seq > before && cmd.x === 0 && cmd.z === 0 && cmd;
