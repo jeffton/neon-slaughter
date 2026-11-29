@@ -11,7 +11,7 @@ import { Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { distance, openClient, startFault, startTouch, until } from './browser.mjs';
 import { controller, desktop, layout, movement } from './controls.mjs';
-import { mobile, touchCombat } from './touch.mjs';
+import { mobile, touchCombat, touchOwnership } from './touch.mjs';
 import { runVisuals } from './visual.mjs';
 import { gameplayPresentation, menuPresentation, presentation, presentationName, runPresentation, score } from './presentation.mjs';
 import { runMotion } from './motion.mjs';
@@ -33,6 +33,7 @@ const results = {
     video: Boolean(process.env.QA_VIDEO),
     visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
     weapon: process.env.QA_WEAPON, weaponPoses: Boolean(process.env.QA_WEAPON_POSES), touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
+    touchOwnershipOnly: Boolean(process.env.QA_TOUCH_OWNERSHIP_ONLY),
     artOnly: Boolean(process.env.QA_ART_ONLY), combatOnly: Boolean(process.env.QA_COMBAT_ONLY),
   },
   screenshots: [],
@@ -193,9 +194,12 @@ async function runTouchCombat() {
   await victim.go();
   await shooter.page.goto(origin);
   const victimHp = victim.player().hp;
-  await shooter.page.locator('#mute').tap();
-  assert.equal(await shooter.page.locator('#mute').getAttribute('aria-pressed'), 'true', 'menu tap toggles audio');
-  assert.equal(shooter.joins.length, 0, 'menu tap does not join');
+  const invert = shooter.page.locator('#invert-y');
+  await invert.tap();
+  assert.equal(await invert.isChecked(), true, 'menu tap toggles Invert Y');
+  await invert.tap();
+  assert.equal(await invert.isChecked(), false, 'test restores original aim direction');
+  assert.equal(shooter.joins.length, 0, 'menu setting tap does not join');
   await shooter.page.locator('#start').tap();
   await until('touch joins and sends neutral input', () => shooter.player()?.ack > 4);
   assert.equal(shooter.inputs.some(input => input.fire || input.firePressed), false, 'menu and join taps do not fire');
@@ -203,6 +207,19 @@ async function runTouchCombat() {
   results.touchCombat = await touchCombat(shooter, victim, capture);
   await shooter.context.close();
   await victim.context.close();
+}
+
+async function runTouchOwnership() {
+  const pairs = [];
+  for (const size of [phone, { width: 640, height: 360 }]) {
+    const origin = await createOrigin(new Game({ bots: 0 }));
+    const c = await client(origin, `touch-ownership-${size.width}`, size, true);
+    await c.go();
+    await until('touch player settled and sending commands', () => c.player()?.grounded && c.player()?.ack > 4);
+    pairs.push(await touchOwnership(c, capture));
+    await c.context.close();
+  }
+  return pairs;
 }
 
 async function runArt() {
@@ -369,6 +386,9 @@ try {
   } else if (process.env.QA_CORPSE_ONLY) {
     stage = 'private attacker and spectator view real human/bot collapse and departure';
     results.corpse = await runCorpse({ createOrigin, client, capture });
+  } else if (process.env.QA_TOUCH_OWNERSHIP_ONLY) {
+    stage = 'real native touch ownership, crosshair fire and two-sided aim';
+    results.touchOwnership = await runTouchOwnership();
   } else if (process.env.QA_VISUALS) {
     stage = 'native game art, hit perspectives, weapons and audio';
     results.visuals = await runVisuals({ createOrigin, client, capture });

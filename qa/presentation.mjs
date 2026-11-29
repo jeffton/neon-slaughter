@@ -29,7 +29,6 @@ async function fitMenu(page, state) {
   const geometry = await page.evaluate(({ title }) => {
     const controls = [
       document.querySelector('#start'),
-      document.querySelector('#mute'),
       document.querySelector('#invert-y')?.closest('label'),
     ];
     if (title) controls.push(document.querySelector('#overlay h1'));
@@ -65,6 +64,16 @@ export async function menuPresentation(page, state = 'start') {
     await title.waitFor({ state: 'visible' });
     assert.match(await title.innerText(), presentation.title, 'visible start title');
     if (presentation.separateScore) assert.equal((await button.innerText()).trim(), 'PLAY');
+    if (presentation.brandedStartOnly) {
+      const overlay = page.locator('#overlay');
+      const controls = overlay.locator(':is(button,input,select,textarea,a[href],[role="button"],[tabindex]:not([tabindex="-1"])):visible');
+      assert.deepEqual((await controls.evaluateAll(elements => elements.map(element => element.id))).sort(), ['invert-y', 'start'],
+        'only Play and Invert Y are interactive');
+      const status = overlay.locator('#session-status');
+      const statusText = await status.isVisible() ? await status.innerText() : '';
+      const menuText = (await overlay.innerText()).replace(statusText, '').replace(/\s+/g, ' ').trim().toUpperCase();
+      assert.equal(menuText, 'NEON SLAUGHTER INVERT Y PLAY', 'title menu omits hints and sound text');
+    }
   } else if (presentation.brandedStartOnly) {
     assert.match(await button.innerText(), /^RESUME\b/i);
     assert.doesNotMatch(await page.locator('body').innerText(), titleInView, 'resume overlay is unbranded');

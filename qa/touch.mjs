@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { DT } from '../shared/motion.js';
-import { STARTER, WEAPONS } from '../shared/weapons.js';
+import { direction, STARTER, WEAPONS } from '../shared/weapons.js';
 import { distance, frames, startTouch, until } from './browser.mjs';
 import { layout, movement } from './controls.mjs';
 
@@ -59,6 +59,136 @@ async function centeredTap(client, touch, point, victim) {
   assert.equal(client.player(victim.id).hp, hp - WEAPONS[STARTER].damage);
   await until('victim sees exact damage for this hit', () => victim.player().hp === hp - WEAPONS[STARTER].damage);
   return { point, aim: { yaw: before.yaw, pitch: before.pitch }, shot, victimHp: hp - WEAPONS[STARTER].damage };
+}
+
+async function swipe(client, touch, side) {
+  const point = await canvasPoint(client.page, side === 'left' ? 0.23 : 0.75, 0.35);
+  const before = client.inputs.at(-1);
+  const resolve = observe(client);
+  const dx = side === 'left' ? 48 : -48;
+  await touch('touchStart', 1, ...point);
+  await touch('touchMove', 1, point[0] + dx, point[1] + 23);
+  await touch('touchEnd', 1);
+  const trace = await resolve(`${side} canvas diagonal swipe`);
+  noShot(trace, `${side} canvas swipe`);
+  const after = client.inputs.at(-1);
+  const delta = Math.atan2(Math.sin(after.yaw - before.yaw), Math.cos(after.yaw - before.yaw));
+  assert.ok(Math.sign(delta) === -Math.sign(dx) && Math.abs(delta) > 0.18 &&
+    before.pitch - after.pitch > 0.07, `${side} canvas swipe changes yaw and pitch, got ${delta}/${after.pitch - before.pitch}`);
+  return { before, after };
+}
+
+async function excursion(client, touch) {
+  const point = await canvasPoint(client.page, 0.28, 0.36);
+  const resolve = observe(client);
+  const before = client.inputs.at(-1);
+  await touch('touchStart', 1, ...point);
+  await touch('touchMove', 1, point[0] + 7, point[1] + 7);
+  await until('radial diagonal excursion leaves per-axis slop but starts look', () => aimDelta(client.inputs.at(-1), before) > 0.035);
+  await touch('touchMove', 1, ...point);
+  await touch('touchEnd', 1);
+  noShot(await resolve('diagonal excursion ending where it started'), 'excursion is not a tap');
+  assert.ok(aimDelta(client.inputs.at(-1), before) < 0.005, 'excursion returns aim to the initial pose');
+}
+
+function shotAlignment(shot, command) {
+  const ray = [shot.endX - shot.x, shot.endY - shot.y, shot.endZ - shot.z];
+  const length = Math.hypot(...ray);
+  const view = direction(command.yaw, command.pitch);
+  return (view.x * ray[0] + view.y * ray[1] + view.z * ray[2]) / length;
+}
+
+async function independentPointers(client, touch, geometry) {
+  const [sx, sy] = center(geometry.stick);
+  const left = await canvasPoint(client.page, 0.19, 0.31);
+  const right = await canvasPoint(client.page, 0.77, 0.36);
+  const start = client.player();
+  const { x, z } = movement(start);
+  const heldBefore = client.inputs.at(-1).seq;
+  await touch('touchStart', 1, sx, sy);
+  await touch('touchMove', 1, sx + 31 * x, sy - 31 * z);
+  const walked = await until('stick alone moves before another finger aims', () => {
+    const p = client.player();
+    return p.life === start.life && distance(p, start) > 0.65 && p;
+  });
+  const noFire = observe(client);
+  const before = client.inputs.at(-1);
+  await touch('touchStart', 2, ...left);
+  await touch('touchMove', 2, left[0] + 48, left[1] - 24);
+  const look = await until('left look is independent of already-held walking', () => {
+    const command = client.inputs.at(-1);
+    return command.seq > heldBefore && Math.hypot(command.x, command.z) > 0.25 &&
+      aimDelta(command, before) > 0.18 && command;
+  });
+  noShot(await noFire('left look held'), 'look and stick cannot fire');
+  const fired = observe(client);
+  await touch('touchStart', 3, ...right);
+  await touch('touchEnd', 3);
+  const trace = await fired('third pointer taps');
+  const [command] = fireInputs(trace);
+  const [shot] = trace.shots;
+  assert.equal(fireInputs(trace).length, 1, 'one third-finger fire command');
+  assert.equal(trace.shots.length, 1, 'one authoritative shot');
+  assert.ok(Math.hypot(command.x, command.z) > 0.25 && aimDelta(command, look) < 0.0001,
+    'third-finger tap fires through existing aim without taking walk/look');
+  const alignment = shotAlignment(shot, command);
+  assert.ok(alignment > 0.999, `server shot follows input reticle; dot=${alignment}`);
+
+  const jumping = observe(client);
+  await touch('touchStart', 3, ...center(geometry.jump));
+  await until('jump button sends jump while walk and left look stay active', () => {
+    const input = client.inputs.at(-1);
+    return input.jump && Math.hypot(input.x, input.z) > 0.25 && aimDelta(input, look) < 0.0001;
+  });
+  await touch('touchEnd', 3);
+  noShot(await jumping('jump third pointer'), 'jump is not a canvas tap');
+  await touch('touchMove', 2, left[0] + 68, left[1] - 32);
+  const continued = await until('same left look owner continues after jump and tap releases', () => {
+    const input = client.inputs.at(-1);
+    return !input.jump && Math.hypot(input.x, input.z) > 0.25 && aimDelta(input, look) > 0.08 && input;
+  });
+  const release = observe(client);
+  await touch('touchEnd', 2);
+  await until('releasing look leaves walk alone', () => {
+    const input = client.inputs.at(-1);
+    return input.seq > continued.seq && Math.hypot(input.x, input.z) > 0.25;
+  });
+  await touch('touchEnd', 1);
+  noShot(await release('release look then walk'), 'release of owned controls is not a tap');
+  assert.equal(Math.hypot(client.inputs.at(-1).x, client.inputs.at(-1).z), 0);
+  return { moved: distance(walked, start), look, command, shot, alignment, continued };
+}
+
+export async function canvasTouchProof(client, touch) {
+  const left = await swipe(client, touch, 'left');
+  const right = await swipe(client, touch, 'right');
+  await excursion(client, touch);
+  return { left, right, excursion: true };
+}
+
+export async function touchOwnership(client, capture, touch = startTouch(client)) {
+  await client.page.evaluate(() => {
+    const active = new Set();
+    const record = window.qaTouchOwnership = { trusted: true, maxActive: 0, events: 0 };
+    for (const name of ['pointerdown', 'pointerup', 'pointercancel']) {
+      window.addEventListener(name, event => {
+        if (event.pointerType !== 'touch') return;
+        if (name === 'pointerdown') active.add(event.pointerId);
+        else active.delete(event.pointerId);
+        record.trusted &&= event.isTrusted;
+        record.events++;
+        record.maxActive = Math.max(record.maxActive, active.size);
+      }, true);
+    }
+  });
+  const geometry = await layout(client.page, true);
+  const aimed = await canvasTouchProof(client, touch);
+  const independent = await independentPointers(client, touch, geometry);
+  const pointerEvents = await client.page.evaluate(() => window.qaTouchOwnership);
+  assert.ok(pointerEvents.trusted && pointerEvents.maxActive === 3, 'three simultaneous trusted native pointer contacts');
+  const { width, height } = geometry.viewport;
+  await capture(client, `touch-ownership-${width}x${height}`);
+  return { width, height, ...aimed, independent, pointerEvents };
 }
 
 export async function touchCombat(client, victim, capture) {
