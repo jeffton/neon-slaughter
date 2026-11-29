@@ -44,10 +44,16 @@
           / &nbsp; SPACE JUMP</small
         >
         <small class="touch-hint">TAP TO FIRE · SWIPE RIGHT SIDE TO AIM</small>
+        <p id="session-status" role="status" hidden></p>
         <p id="startup-error" role="alert" hidden></p>
       </div>
     </div>
     <script type="module">
+      if (navigator.maxTouchPoints > 0) {
+        for (const type of ["gesturestart", "gesturechange"]) {
+          document.addEventListener(type, (event) => event.preventDefault(), { passive: false });
+        }
+      }
       try {
         await import("/client/main.js");
       } catch (error) {

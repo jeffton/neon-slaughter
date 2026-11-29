@@ -1,12 +1,21 @@
 :root {
+  touch-action: pan-y;
   font-family: Inter, system-ui, sans-serif;
   color: #f1fbff;
   background: #080d19;
   --ice: #80ffed;
   --hot: #ff668d;
 }
+@supports (-webkit-touch-callout: none) {
+  :root {
+    touch-action: manipulation;
+  }
+}
 * {
   box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 body {
   margin: 0;
@@ -14,6 +23,9 @@ body {
 }
 canvas {
   display: block;
+}
+#game canvas {
+  touch-action: none;
 }
 #hud {
   position: fixed;
@@ -213,9 +225,6 @@ button {
 }
 
 @media (pointer: coarse) {
-  #game canvas {
-    touch-action: none;
-  }
   #touch,
   .touch-hint {
     display: block;
