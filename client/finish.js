@@ -127,4 +127,5 @@ export async function finishArena(scene) {
   scene.background.set(0x15192e);
   scene.fog.color.set(0x2a2440);
   scene.fog.density = 0.012;
+  return field;
 }

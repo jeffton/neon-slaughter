@@ -14,16 +14,18 @@ const cube = new T.BoxGeometry(),
   ring = new T.TorusGeometry(1, 0.08, 8, 56),
   filament = new T.TorusGeometry(1, 0.018, 6, 56),
   panel = new T.PlaneGeometry();
-const paints = new Map();
-function paint(color, lit = false) {
-  const key = `${color}/${lit}`;
-  if (!paints.has(key))
-    paints.set(key, lit ? new T.MeshBasicMaterial({ color }) : new T.MeshStandardMaterial({ color, roughness: 0.76, metalness: 0.12 }));
-  return paints.get(key);
-}
+export const dispatchGeometry = new Set([cube, pipe, ring, filament, panel]);
+
 function batches(scene) {
   const groups = new Map(),
+    paints = new Map(),
     temp = new T.Object3D();
+  function paint(color, lit) {
+    const key = `${color}/${lit}`;
+    if (!paints.has(key))
+      paints.set(key, lit ? new T.MeshBasicMaterial({ color }) : new T.MeshStandardMaterial({ color, roughness: 0.76, metalness: 0.12 }));
+    return paints.get(key);
+  }
   function add(geo, color, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0, lit = false) {
     const material = paint(color, lit),
       key = geo.uuid + material.uuid;
