@@ -31,15 +31,9 @@ footer {
   justify-content: space-between;
   align-items: flex-start;
 }
-.brand {
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  font-size: 19px;
+header {
+  justify-content: flex-end;
 }
-.brand b {
-  color: #ffb84c;
-}
-.brand small,
 small {
   display: block;
   font-size: 9px;
@@ -305,7 +299,11 @@ button {
   outline: 2px solid #ffb750;
 }
 
-/* Bruiseworks */
+#overlay.playing h1,
+#overlay.playing .intro small {
+  display: none;
+}
+
 #overlay {
   place-items: center start;
   background: linear-gradient(
@@ -324,7 +322,7 @@ button {
 }
 .intro h1 {
   color: #f7e7cc;
-  font-size: clamp(58px, 10vw, 130px);
+  font-size: clamp(38px, min(13vw, 16vh), 104px);
   line-height: 0.82;
   letter-spacing: -0.07em;
   margin: 0 0 28px;
@@ -359,7 +357,7 @@ button {
 }
 @media (pointer: coarse) and (orientation: landscape) {
   .intro h1 {
-    font-size: min(17vh, 90px);
+    font-size: min(13vw, 16vh, 90px);
     margin: 0 0 12px;
   }
   #start {

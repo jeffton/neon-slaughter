@@ -7,14 +7,15 @@
       content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover"
     />
     <meta name="theme-color" content="#100c20" />
-    <title>BRUISEWORKS</title>
+    <meta name="application-name" content="NEON SLAUGHTER" />
+    <meta name="apple-mobile-web-app-title" content="NEON SLAUGHTER" />
+    <title>NEON SLAUGHTER</title>
     <link rel="stylesheet" href="/client/style.css" />
   </head>
   <body>
     <div id="game"></div>
     <div id="hud">
       <header>
-        <div class="brand">BRUISE<b>WORKS</b></div>
         <div id="score" aria-label="Session statistics">
           <div><strong id="kills">0</strong><span>Kills</span></div>
           <div><strong id="deaths">0</strong><span>Deaths</span></div>
@@ -35,7 +36,7 @@
     </div>
     <div id="overlay">
       <div class="intro">
-        <h1>BRUISE<br /><em>WORKS</em></h1>
+        <h1>NEON <br /><em>SLAUGHTER</em></h1>
         <button id="mute" aria-pressed="false">SOUND ON</button
         ><button id="start" disabled>LOADING</button
         ><small class="desktop-hint"
@@ -50,7 +51,7 @@
       try {
         await import("/client/main.js");
       } catch (error) {
-        console.error("BRUISEWORKS startup failed:", error);
+        console.error("NEON SLAUGHTER startup failed:", error);
         document.querySelector("#start").textContent = "UNAVAILABLE";
         const message = document.querySelector("#startup-error");
         message.textContent = `Could not load the exchange: ${error.message}`;

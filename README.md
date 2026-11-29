@@ -1,6 +1,6 @@
-# BRUISEWORKS
+# NEON SLAUGHTER
 
-[Play BRUISEWORKS](https://bruiseworks.roybot.se/), a drop-in first-person deathmatch on a factory floor. Kills and deaths are counted separately for the current connection. Two bots join a lone player; they leave when a second human arrives.
+[Play NEON SLAUGHTER](https://neonslaughter.roybot.se/), a drop-in first-person deathmatch on a factory floor. Kills and deaths are counted separately for the current connection. Two bots join a lone player; they leave when a second human arrives.
 
 ## Run locally
 

@@ -1,4 +1,4 @@
-# BRUISEWORKS audio
+# NEON SLAUGHTER audio
 
 All cues are original outputs from [ElevenLabs Sound Effects v3 via fal](https://fal.ai/models/elevenlabs/sound-effects/v3), generated on 2026-11-29. ElevenLabs identifies this SFX model as `eleven_text_to_sound_v3`. The generation key stays server-side; the game packages only audio files. No existing recording, artist reference, or voice was supplied.
 

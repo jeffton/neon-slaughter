@@ -91,7 +91,7 @@ function disconnect() {
   audio.suspend();
   input.clear();
   document.exitPointerLock?.();
-  overlay.classList.remove("hidden");
+  overlay.classList.remove("hidden", "playing");
   document.querySelector("#start").textContent = "PLAY";
   for (const obj of avatars.values()) disposeAvatar(obj);
   avatars.clear();
@@ -141,7 +141,7 @@ function enter(pointer = true) {
       },
     });
   input.start(pointer);
-  overlay.classList.add("hidden");
+  overlay.classList.add("hidden", "playing");
 }
 document.querySelector("#start").onclick = () => enter(true);
 const muteButton = document.querySelector("#mute");

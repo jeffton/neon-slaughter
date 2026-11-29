@@ -21,7 +21,7 @@ const levels = {
 };
 
 function reportError(error) {
-  console.error("BRUISEWORKS audio", error);
+  console.error("NEON SLAUGHTER audio", error);
 }
 
 export function createAudio() {
