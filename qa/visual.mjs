@@ -141,10 +141,13 @@ async function shoot(a, b, priorId) {
 
 async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = false, range = 5.5 }) {
   const key = `${weapon}-${turn}${range < 5 ? '-close' : ''}`;
-  const origin = await createOrigin(match(weapon, Math.PI + (turn === 'left' ? 0.64 : -0.64), 0, range));
+  const muzzleOnly = Boolean(process.env.QA_WEAPON_POSES);
+  const origin = await createOrigin(match(weapon, Math.PI + (muzzleOnly ? 0 : turn === 'left' ? 0.64 : -0.64), 0, range));
   const a = await client(origin, `${key}-shooter`, desktop);
   const b = await client(origin, `${key}-victim`, mobile ? portrait : desktop, mobile);
-  await Promise.all([a, b].flatMap(c => [c.page.addInitScript(observeAudio), c.page.addInitScript(observeWounds)]));
+  if (!muzzleOnly) {
+    await Promise.all([a, b].flatMap(c => [c.page.addInitScript(observeAudio), c.page.addInitScript(observeWounds)]));
+  }
   await b.page.goto(origin);
   if (mobile) await b.page.locator('#start').tap();
   else await b.pad(undefined, { 9: 1 });
@@ -157,6 +160,11 @@ async function duel({ createOrigin, client, capture }, { weapon, turn, mobile = 
   const before = b.player();
   await capture(a, `${key}-third-before`);
   await capture(b, `${key}-first-before`);
+  if (muzzleOnly) {
+    await a.context.close();
+    await b.context.close();
+    return { weapon, range, mobile };
+  }
   let shot = await shoot(a, b, 0);
   const injured = b.player();
   assert.equal(injured.life, before.life, `${key} first hit must leave victim alive for the capture`);
@@ -243,13 +251,15 @@ export async function runVisuals(harness) {
   if (process.env.QA_VISUAL_POSES) {
     return { scenery: await viewEvidence(harness), poses: await poseEvidence(harness) };
   }
-  const scenery = await viewEvidence(harness);
-  const modes = [
-    { weapon: 'stitch', turn: 'left' }, { weapon: 'stitch', turn: 'right' },
-    { weapon: 'stitch', turn: 'left', mobile: true, range: 2 },
-    { weapon: 'fan', turn: 'left', mobile: true }, { weapon: 'lance', turn: 'right' },
-    { weapon: 'orb', turn: 'left' },
-  ];
+  const scenery = process.env.QA_WEAPON_POSES ? undefined : await viewEvidence(harness);
+  const modes = process.env.QA_WEAPON_POSES
+    ? Object.keys(WEAPONS).map(weapon => ({ weapon, turn: 'front', range: 2 }))
+    : [
+      { weapon: 'stitch', turn: 'left' }, { weapon: 'stitch', turn: 'right' },
+      { weapon: 'stitch', turn: 'left', mobile: true, range: 2 },
+      { weapon: 'fan', turn: 'left', mobile: true }, { weapon: 'lance', turn: 'right' },
+      { weapon: 'orb', turn: 'left' },
+    ];
   const duels = [];
   for (const mode of modes.filter(m => !process.env.QA_WEAPON || m.weapon === process.env.QA_WEAPON)) {
     console.log(`Native visual duel: ${mode.weapon} / ${mode.turn}`);

@@ -24,7 +24,7 @@ const results = {
   mode: {
     branded: Boolean(process.env.QA_BRUISEWORKS), video: Boolean(process.env.QA_VIDEO),
     visual: Boolean(process.env.QA_VISUALS), poses: Boolean(process.env.QA_VISUAL_POSES),
-    weapon: process.env.QA_WEAPON, touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
+    weapon: process.env.QA_WEAPON, weaponPoses: Boolean(process.env.QA_WEAPON_POSES), touchOnly: Boolean(process.env.QA_TOUCH_COMBAT_ONLY),
     artOnly: Boolean(process.env.QA_ART_ONLY), combatOnly: Boolean(process.env.QA_COMBAT_ONLY),
   },
   screenshots: [],
