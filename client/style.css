@@ -330,11 +330,8 @@ button {
     0 0 32px #16bfdb59;
 }
 .intro h1 em {
-  color: transparent;
-  background: linear-gradient(174deg, #ffc5cb 4%, var(--hot) 48%, #ffd6e0 48.5%, #451a42 49%, #451a42 51%, #ff598b 51.5%, #ff8c94 90%);
-  background-clip: text;
-  text-shadow: none;
-  filter: drop-shadow(0 2px 0 #512043) drop-shadow(0 0 7px #ff357443);
+  color: #ff8fa9;
+  text-shadow: 0 2px 0 #512043, 0 0 12px #ff357454;
 }
 #start {
   --plate: #a7fff1;
