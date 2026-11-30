@@ -138,7 +138,7 @@ export async function openClient(browser, origin, name, viewport, { mobile = fal
   page.on('response', response => { if (response.status() >= 400) client.errors.push(`${response.status()} ${response.url()}`); });
   await page.addInitScript(installBrowserObservers);
   if (direct) await observeSocket(client);
-  else await page.routeWebSocket('**/socket', route => traceSocket(client, route));
+  else await page.routeWebSocket(url => url.pathname === '/socket', route => traceSocket(client, route));
   return client;
 }
 

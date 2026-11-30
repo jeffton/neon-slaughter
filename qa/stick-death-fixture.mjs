@@ -9,7 +9,7 @@ export const stickArena = {
 };
 
 export async function connectAttacker(host, game, victimId) {
-  const socket = new WebSocket(`ws://${host}/socket`);
+  const socket = new WebSocket(`ws://${host}/socket?v=2`);
   let id;
   socket.on('message', data => {
     const msg = JSON.parse(data);

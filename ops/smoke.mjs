@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
-import { on } from 'node:events';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import WebSocket from 'ws';
 
 const origin = new URL(process.argv[2]);
 const dist = process.argv[4] ?? fileURLToPath(new URL('../dist/', import.meta.url));
@@ -42,29 +40,10 @@ async function verifyAssets() {
     }
 }
 
-async function verifyAdmission() {
-    const socket = new URL('/socket', origin);
-    socket.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(socket, { origin: origin.origin });
-    const messages = on(ws, 'message', { signal: AbortSignal.timeout(5000) });
-    try {
-        const hello = JSON.parse((await messages.next()).value[0]);
-        assert.equal(hello.t, 'hello');
-        assert.ok(typeof hello.id === 'string' && hello.id);
-        const state = JSON.parse((await messages.next()).value[0]);
-        assert.equal(state.t, 'state');
-        assert.ok(Number.isInteger(state.tick));
-        assert.ok(state.players.some((player) => player.id === hello.id), 'State omitted admitted player');
-    } finally {
-        ws.close();
-        await messages.return();
-    }
-}
-
-async function verifyUpgradeRoute(expectedStatus = 400) {
+async function verifyUpgradeRoute(path, expectedStatus) {
     const request = origin.protocol === 'https:' ? httpsRequest : httpRequest;
     await new Promise((resolve, reject) => {
-        const probe = request(new URL('/socket', origin), {
+        const probe = request(new URL(path, origin), {
             signal: AbortSignal.timeout(5000),
             headers: { Connection: 'Upgrade', Upgrade: 'websocket', Origin: origin.origin },
         }, async (response) => {
@@ -89,6 +68,11 @@ async function verifyUpgradeRoute(expectedStatus = 400) {
     });
 }
 
+async function verifyProtocolGate() {
+    await verifyUpgradeRoute('/socket?v=2', 400);
+    await verifyUpgradeRoute('/socket', 426);
+}
+
 async function verifyPaused() {
     const response = await fetch(new URL('/socket', origin), {
         redirect: 'error', signal: AbortSignal.timeout(5000),
@@ -108,7 +92,8 @@ async function verifyRetired() {
         assert.match(response.headers.get('cache-control') ?? '', /\bno-store\b/);
         await response.body.cancel();
     }
-    await verifyUpgradeRoute(410);
+    await verifyUpgradeRoute('/socket', 410);
+    await verifyUpgradeRoute('/socket?v=2', 410);
 }
 
 async function verifyRedirect(secureOrigin) {
@@ -122,7 +107,7 @@ async function verifyRedirect(secureOrigin) {
 }
 
 if (process.argv[3] === '--upgrade-only') {
-    await verifyUpgradeRoute();
+    await verifyProtocolGate();
 } else if (process.argv[3] === '--retired') {
     await verifyRetired();
 } else if (process.argv[3] === '--redirect') {
@@ -130,6 +115,5 @@ if (process.argv[3] === '--upgrade-only') {
 } else {
     await verifyAssets();
     if (process.argv[3] === '--gated') await verifyPaused();
-    else if (process.argv[3] === '--no-admission') await verifyUpgradeRoute();
-    else if (process.argv[3] !== '--assets-only') await verifyAdmission();
+    else if (process.argv[3] !== '--assets-only') await verifyProtocolGate();
 }

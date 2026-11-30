@@ -61,7 +61,7 @@ async function peer(browser, origin) {
   const latest = () => peer.states.at(-1);
   const local = () => latest()?.message.players.find(player => player.id === peer.id);
   await cdp.send('Network.enable');
-  cdp.on('Network.webSocketCreated', ({ url }) => { if (url.endsWith('/socket')) peer.sockets++; });
+  cdp.on('Network.webSocketCreated', ({ url }) => { if (new URL(url).pathname === '/socket') peer.sockets++; });
   cdp.on('Network.webSocketFrameReceived', ({ timestamp, response }) => {
     if (response.opcode !== 1) return;
     const message = JSON.parse(response.payloadData);

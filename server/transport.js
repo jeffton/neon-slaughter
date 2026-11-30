@@ -91,6 +91,10 @@ export function attachTransport(server, matches, { now = () => performance.now()
       return;
     }
     const url = new URL(request.url, 'http://localhost');
+    if (url.searchParams.get('v') !== '2') {
+      socket.end('HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nUpgrade: websocket\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     const name = normalizeName(url.searchParams.get('name') ?? '') || generateName();
     wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, name));
   }
@@ -106,10 +110,16 @@ export function attachTransport(server, matches, { now = () => performance.now()
     return true;
   }
 
-  function departed(socket, peer, at) {
-    if (socket.readyState === WebSocket.OPEN) return expire(socket, peer, at);
-    leave(socket, peer);
-    return true;
+  function sweep(at) {
+    const departing = [];
+    for (const [socket, peer] of peers) {
+      const open = socket.readyState === WebSocket.OPEN;
+      if (open && at - peer.activeAt < INACTIVE_MS) continue;
+      peers.delete(socket);
+      departing.push(peer.id);
+      if (open) socket.close(INACTIVE_CLOSE, 'Inactive');
+    }
+    if (departing.length) matches.leaveMany(departing);
   }
 
   function syncPeer(peer) {
@@ -132,7 +142,7 @@ export function attachTransport(server, matches, { now = () => performance.now()
   wss.on('connection', (socket, name) => {
     socket.on('error', () => socket.terminate());
     const at = now();
-    for (const [other, peer] of peers) departed(other, peer, at);
+    sweep(at);
     if (!peers.size) {
       previous = performance.now();
       accumulator = 0;
@@ -181,7 +191,7 @@ export function attachTransport(server, matches, { now = () => performance.now()
 
   function tick() {
     const at = now();
-    for (const [socket, peer] of peers) departed(socket, peer, at);
+    sweep(at);
     if (!peers.size) return;
     for (const [socket, peer] of peers) {
       const game = syncPeer(peer);

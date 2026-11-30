@@ -26,7 +26,7 @@ async function listen(t, game, transport) {
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  return `ws://127.0.0.1:${app.server.address().port}/socket`;
+  return `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
 }
 
 async function connect(t, endpoint) {
@@ -173,7 +173,7 @@ test('a join arriving exactly as the last peer expires starts a new map and cloc
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
   const previous = await connect(t, endpoint);
   const expired = once(previous.socket, 'close');
   app.matches.tick += ARENA_DURATION_TICKS;
@@ -191,6 +191,24 @@ test('a join arriving exactly as the last peer expires starts a new map and cloc
   assert.ok(!playerIn(fresh.state, previous.id));
   assert.equal(fresh.state.players.filter(p => p.bot).length, 2);
   assert.deepEqual([fresh.player.kills, fresh.player.deaths], [0, 0]);
+});
+
+test('an admission sweeps simultaneous expirations as one roster change', async (t) => {
+  let now = 0;
+  const app = createArcServer({ transport: { now: () => now } });
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  const [a, b] = await Promise.all([connect(t, endpoint), connect(t, endpoint)]);
+  const expired = [a, b].map(peer => once(peer.socket, 'close'));
+  const sweep = t.mock.method(app.matches, 'leaveMany');
+  app.server.prependOnceListener('upgrade', () => { now = 60_000; });
+  const fresh = await connect(t, endpoint);
+  assert.deepEqual((await Promise.all(expired)).map(([code]) => code), [4001, 4001]);
+  assert.equal(sweep.mock.callCount(), 1);
+  assert.deepEqual(new Set(sweep.mock.calls[0].arguments[0]), new Set([a.id, b.id]));
+  assert.deepEqual([...app.matches.byPlayer.keys()], [fresh.id]);
 });
 
 test('watchdog gives a queued AFK close priority but reconnects when no close arrives', async (t) => {
@@ -469,7 +487,7 @@ async function impairedLink(t, endpoint) {
     server.on('error', () => client.terminate());
   });
   await once(relay, 'listening');
-  link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket`;
+  link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket?v=2`;
   return link;
 }
 
@@ -696,12 +714,50 @@ test('input recognizes taps and swipes, and ignores stale keyboard repeats after
   }
 });
 
-test('parallel admission distributes 68 players without a global seat limit', async (t) => {
+test('outdated clients cannot trigger a split by attempting to join', async (t) => {
   const app = createArcServer();
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const peers = await Promise.all(Array.from({ length: 8 }, () => connect(t, `${endpoint}?v=2`)));
+  const [room] = app.matches.rooms;
+  const attempted = [];
+  const join = app.matches.join.bind(app.matches);
+  app.matches.join = (...args) => {
+    attempted.push(args);
+    return join(...args);
+  };
+
+  for (const path of ['', '?name=Old', '?v=1', '', '?v=3']) {
+    const status = await new Promise((resolve, reject) => {
+      const socket = new WebSocket(endpoint + path);
+      socket.on('unexpected-response', (_request, response) => {
+        response.resume();
+        resolve(response.statusCode);
+      });
+      socket.on('error', reject);
+      socket.on('open', () => {
+        socket.terminate();
+        reject(new Error('Outdated socket was upgraded'));
+      });
+    });
+    assert.equal(status, 426);
+  }
+  assert.deepEqual(attempted, []);
+  assert.deepEqual([...app.matches.rooms], [room]);
+  assert.ok(peers.every(peer => app.matches.byPlayer.get(peer.id) === room));
+  await connect(t, `${endpoint}?v=2`);
+  assert.equal(attempted.length, 1);
+  assert.deepEqual([...app.matches.rooms].map(match => match.inputs.size), [5, 4]);
+});
+
+test('parallel admission distributes 68 players without a global seat limit', async (t) => {
+  const app = createArcServer();
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
   const peers = await Promise.all(Array.from({ length: 68 }, () => connect(t, endpoint)));
   const rooms = [...app.matches.rooms];
   assert.equal(rooms.length, 9);
@@ -725,7 +781,7 @@ test('a split discards buffered movement and fire while preserving socket sequen
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
   const step = async () => { await delay(36); timers[0](); };
   const connecting = connect(t, endpoint);
   await until(() => app.matches.byPlayer.size === 1, 'first socket admitted');
@@ -780,7 +836,7 @@ test('cold simulation, generated names and normalized socket names', async (t) =
   const unnamed = await connect(t, endpoint);
   assert.match(unnamed.player.name, /^\w+ \w+$/);
   const name = '  Jade\u200b   ' + '🍀'.repeat(20);
-  const named = await connect(t, `${endpoint}?name=${encodeURIComponent(name)}`);
+  const named = await connect(t, `${endpoint}&name=${encodeURIComponent(name)}`);
   assert.equal(named.player.name, 'Jade ' + '🍀'.repeat(11));
   await until(() => playerIn(unnamed.state, named.id)?.name === named.player.name, 'name reaches opponents');
   for (const peer of [unnamed, named]) peer.socket.close();

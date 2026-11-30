@@ -51,7 +51,7 @@ class CorpseMatch extends Game {
 }
 
 async function wire(origin) {
-  const socket = new WebSocket(origin.replace('http:', 'ws:') + '/socket', { origin });
+  const socket = new WebSocket(origin.replace('http:', 'ws:') + '/socket?v=2', { origin });
   const c = { socket, states: [], seq: 0,
     get snapshots() { return this.states; },
     player(id = this.id) { return this.states.at(-1)?.players.find(p => p.id === id); },

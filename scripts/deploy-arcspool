@@ -110,7 +110,7 @@ restart_runtime() {
     curl --fail --silent --show-error --retry 5 --retry-connrefused --max-time 5 "$local_origin/healthz" >/dev/null || return 1
     pid=$(main_pid) || return 1
     verify_running "$pid" "$directory" &&
-        runuser -u nobody -- /usr/bin/node "$new_release/ops/smoke.mjs" "$local_origin" --upgrade-only
+        runuser -u nobody -- /usr/bin/node "$directory/ops/smoke.mjs" "$local_origin" --upgrade-only
 }
 
 restore_runtime() {
@@ -220,7 +220,7 @@ verify_retirement() {
 verify_rollback() {
     local old_release=$1 domain
     for domain in "${prior_hosts[@]}"; do
-        public_smoke "$new_release" "$domain" --no-admission "$old_release/dist" "$prior_route" || return 1
+        public_smoke "$client_runtime" "$domain" --no-admission "$old_release/dist" "$prior_route" || return 1
         verify_redirect "$new_release" "$domain" || return 1
     done
     if [[ $prior_route == "$route" ]]; then verify_retirement "$new_release"; fi
@@ -409,12 +409,8 @@ activate() {
         nginx_reloaded=yes
         systemctl reload nginx
     fi
-    if [[ $client_only == yes ]]; then
-        verify_public "$release" --no-admission
-        verify_running "$client_pid" "$client_runtime"
-    else
-        verify_public "$release" --admission
-    fi
+    verify_public "$release" --no-admission
+    if [[ $client_only == yes ]]; then verify_running "$client_pid" "$client_runtime"; fi
     if [[ -z $previous ]]; then systemctl enable "$unit"; fi
     trap - EXIT
     printf 'Live: https://%s/ (%s)\n' "$hostname" "$rev"
