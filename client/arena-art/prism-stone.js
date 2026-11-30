@@ -1,15 +1,36 @@
 import * as T from 'three';
 
-const stoneColors = { floor: 0x71667d, wall: 0x57466a, deck: 0x9580a5, stair: 0xa493a6, pier: 0x72587f, case: 0x506c68, cargo: 0x725476, roof: 0x687271 };
+const stoneColors = {
+  floor: 0x71667d,
+  wall: 0x57466a,
+  deck: 0x9580a5,
+  stair: 0xa493a6,
+  pier: 0x72587f,
+  case: 0x506c68,
+  cargo: 0x725476,
+  roof: 0x687271,
+};
 
 export function gardenStones(root, arena) {
   const mat = new T.MeshLambertMaterial();
-  mat.onBeforeCompile = shader => {
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 gardenPoint;').replace('#include <project_vertex>', '#include <project_vertex>\ngardenPoint = (instanceMatrix * vec4(transformed,1.)).xyz;');
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
+  mat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 gardenPoint;')
+      .replace(
+        '#include <project_vertex>',
+        '#include <project_vertex>\ngardenPoint = (instanceMatrix * vec4(transformed,1.)).xyz;',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
       varying vec3 gardenPoint;
       float feather(float value, float mid, float width) { return smoothstep(mid-width,mid+width,value); }
-    `).replace('#include <color_fragment>', `#include <color_fragment>
+    `,
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
       vec3 p=gardenPoint;
       vec2 q=p.xz+.38*sin(p.zx*.99)+.22*sin(p.zx*2.17+p.xz*.61);
       float grain=sin(q.x*1.3+q.y*.69)+.5*sin(q.x*2.1-q.y*1.72)+.24*sin(q.x*4.1+q.y*3.2);
@@ -36,13 +57,17 @@ export function gardenStones(root, arena) {
         float strata=sin(p.y*10.+.65*sin(p.x*1.9+p.z*.7)+.32*grain);
         diffuseColor.rgb*=.92+.12*feather(strata,-.55,.3)+.05*grain;
       }
-    `);
+    `,
+      );
   };
   const mesh = new T.InstancedMesh(new T.BoxGeometry(), mat, arena.boxes.length);
   const t = new T.Object3D();
-  arena.boxes.forEach(({ x,y,z,w,h,d,mat: kind },i) => {
-    t.position.set(x,y,z); t.scale.set(w,h,d); t.updateMatrix();
-    mesh.setMatrixAt(i,t.matrix); mesh.setColorAt(i,new T.Color(stoneColors[kind]));
+  arena.boxes.forEach(({ x, y, z, w, h, d, mat: kind }, i) => {
+    t.position.set(x, y, z);
+    t.scale.set(w, h, d);
+    t.updateMatrix();
+    mesh.setMatrixAt(i, t.matrix);
+    mesh.setColorAt(i, new T.Color(stoneColors[kind]));
   });
   root.add(mesh);
 }
