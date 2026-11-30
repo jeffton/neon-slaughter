@@ -11,8 +11,61 @@ export function initNameField() {
   };
 }
 
+let latestPlayers = [];
+let latestId;
+let lastRendered = '';
+
+export function initScoreboard() {
+  const score = document.querySelector('#score');
+  const board = document.querySelector('#scoreboard');
+  const overlay = document.querySelector('#overlay');
+  const toggle = () => {
+    if (!overlay.classList.contains('hidden')) return;
+    board.hidden = !board.hidden;
+    score.setAttribute('aria-expanded', String(!board.hidden));
+    if (!board.hidden) renderScoreboard(latestPlayers, latestId);
+  };
+  score.addEventListener('click', (event) => {
+    event.stopPropagation();
+    toggle();
+  });
+  score.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggle();
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab' && overlay.classList.contains('hidden')) {
+      event.preventDefault();
+      if (!event.repeat) toggle();
+    }
+  });
+  let pressed = false;
+  function poll() {
+    const next = Array.from(navigator.getGamepads()).some((pad) => pad?.buttons[8]?.pressed);
+    if (next && !pressed) toggle();
+    pressed = next;
+    requestAnimationFrame(poll);
+  }
+  requestAnimationFrame(poll);
+}
+
 export function renderScoreboard(players, id) {
   const board = document.querySelector('#scoreboard');
+  latestPlayers = players;
+  latestId = id;
+  if (!players.length) {
+    board.hidden = true;
+    document.querySelector('#score').setAttribute('aria-expanded', 'false');
+    lastRendered = '';
+    board.replaceChildren();
+    return;
+  }
+  if (board.hidden) return;
+  const signature = JSON.stringify([players.map(({ id, name, kills, deaths }) => [id, name, kills, deaths]), id]);
+  if (signature === lastRendered) return;
+  lastRendered = signature;
   board.replaceChildren();
   for (const player of players) {
     const row = document.createElement('div');
