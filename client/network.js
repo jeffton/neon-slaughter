@@ -26,6 +26,19 @@ function lerpPose(a, b, alpha) {
   return { ...b, x: mix(a.x, b.x, alpha), y: mix(a.y, b.y, alpha), z: mix(a.z, b.z, alpha) };
 }
 
+export function interpolateRemote(from, to, alpha) {
+  const grounded = alpha === 0 ? from.grounded : alpha === 1 ? to.grounded : from.grounded && to.grounded;
+  const sourceVy = from.grounded ? to.vy : from.vy;
+  const targetVy = to.grounded ? from.vy : to.vy;
+  return {
+    ...lerpPose(from, to, alpha),
+    yaw: mixYaw(from.yaw, to.yaw, alpha),
+    pitch: mix(from.pitch, to.pitch, alpha),
+    grounded,
+    vy: grounded ? 0 : mix(sourceVy, targetVy, alpha),
+  };
+}
+
 export function createNetwork({ url, onState, onStatus } = {}) {
   const endpoint = url ?? new URL('/socket', location.href.replace(/^http/, 'ws'));
   const visibility = globalThis.document;
@@ -251,7 +264,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         return spawnFrame.state.players.find((pose) => pose.id === player.id && pose.life === player.life);
       }
       if (from?.life !== to.life) return to;
-      return { ...lerpPose(from, to, alpha), yaw: mixYaw(from.yaw, to.yaw, alpha), pitch: mix(from.pitch, to.pitch, alpha) };
+      return interpolateRemote(from, to, alpha);
     });
     const previousProjectiles = new Map(a.projectiles.map((projectile) => [projectile.id, projectile]));
     const nextProjectiles = new Map(b.projectiles.map((projectile) => [projectile.id, projectile]));

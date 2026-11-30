@@ -42,7 +42,7 @@ function privateMaterials(avatar) {
 function startBody(scene, takeAvatar, { pose, at }, viewpoint, reduced, boxes) {
   let avatar = takeAvatar(pose.id, pose.life);
   if (!avatar) {
-    avatar = createAvatar(pose.bot);
+    avatar = createAvatar(pose.bot, pose.look);
     scene.add(avatar);
     updateAvatar(avatar, pose, at, viewpoint);
   }

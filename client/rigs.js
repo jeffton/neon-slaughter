@@ -4,6 +4,7 @@ import {
   buildWeapon, createMuzzleFlash, createMuzzleTip, updateMuzzleFlash, weaponKick,
 } from './weapon-art.js';
 import { createCharacter } from './characters.js';
+import { gaitPose, trackGait } from './locomotion.js';
 import { DT } from '../shared/motion.js';
 export { prepareAvatars } from './characters.js';
 
@@ -97,15 +98,15 @@ export function createPickup(weapon) {
   g.rotation.set(-0.05, 0, -0.12);
   return g;
 }
-export function createAvatar(bot) {
+export function createAvatar(bot, look) {
   const group = new T.Group();
-  const { pack, mount, animate, collapse, setDistant } = createCharacter(bot);
+  const { pack, mount, animate, collapse, setDistant } = createCharacter(bot, look);
   group.add(pack);
   const outlines = [];
   pack.traverse(part => {
     if (part.name === 'Ink') outlines.push(part);
   });
-  group.userData = { mount, animate, collapse, setDistant, outlines, distant: false, phase: 0, t: null, last: new T.Vector2() };
+  group.userData = { mount, animate, collapse, setDistant, outlines, distant: false, track: {}, gait: { legs: [{}, {}] } };
   return group;
 }
 export function collapseAvatar(group, pose) {
@@ -154,12 +155,9 @@ function equip(data, weapon) {
 }
 export function updateAvatar(g, p, clock, viewpoint) {
   const a = g.userData;
-  const d = a.t === null ? 0 : Math.hypot(p.x - a.last.x, p.z - a.last.y);
-  const dt = Math.min(0.1, Math.max(0.001, clock - (a.t ?? clock)));
-  a.phase += Math.min(d, 0.5) * 4.1;
-  a.t = clock;
+  const dt = trackGait(a.track, p, clock);
+  gaitPose(a.track, a.gait);
   a.life = p.life;
-  a.last.set(p.x, p.z);
   g.position.set(p.x, p.y, p.z);
   g.rotation.y = p.yaw;
   const distance = g.position.distanceToSquared(viewpoint);
@@ -169,7 +167,7 @@ export function updateAvatar(g, p, clock, viewpoint) {
   }
   for (const outline of a.outlines) outline.visible = !a.distant && distance < 8 ** 2;
   equip(a, p.weapon);
-  a.animate(p.pitch, dt, d / dt, a.phase);
+  a.animate(p.pitch, dt, a.gait);
 }
 function cuffSection(points) {
   return new T.LatheGeometry(points.map(([radius, y]) => new T.Vector2(radius, y)), 8, Math.PI / 8);

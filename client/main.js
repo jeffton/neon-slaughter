@@ -340,7 +340,7 @@ function frame(now) {
       if (avatar?.userData.life !== p.life) {
         if (avatar) disposeAvatar(avatar);
         remoteShots.delete(p.id);
-        avatar = createAvatar(p.bot);
+        avatar = createAvatar(p.bot, p.look);
         scene.add(avatar);
         avatars.set(p.id, avatar);
       }

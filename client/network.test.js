@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createNetwork } from './network.js';
+import { createNetwork, interpolateRemote } from './network.js';
 
 class Socket extends EventTarget {
   static OPEN = 1;
@@ -29,6 +29,19 @@ function pose(id, x, y, z) {
 function state(arenaId, arenaEpoch, tick, players, projectiles) {
   return { t: 'state', arenaId, arenaEpoch, tick, time: tick / 60, players, projectiles };
 }
+
+test('interpolated opponents lift and land against the sampled authoritative ground, even on raised decks', () => {
+  const ground = pose('peer', 0, 2, 0);
+  const takeoff = { ...ground, grounded: false, y: 2.36, vy: 6.7 };
+  const descent = { ...ground, grounded: false, y: 2.23, vy: -6.8 };
+  const landing = { ...ground, z: -0.4 };
+  const up = interpolateRemote(ground, takeoff, 0.5);
+  const down = interpolateRemote(descent, landing, 0.75);
+  assert.ok(up.y > ground.y && up.y < takeoff.y && !up.grounded && up.vy > 0);
+  assert.ok(down.y > landing.y && down.y < descent.y && !down.grounded && down.vy < 0);
+  assert.deepEqual(interpolateRemote(descent, landing, 1), landing);
+  assert.deepEqual(interpolateRemote(ground, takeoff, 0), ground);
+});
 
 test('map epoch fences pending prediction, interpolation, pulses and out-of-order snapshots', (t) => {
   const original = globalThis.WebSocket;
