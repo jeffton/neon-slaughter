@@ -74,6 +74,7 @@ function addObserver() {
 const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
 const preview = process.env.QA_FIGHTER_PREVIEW === '1';
 const visualOnly = process.env.QA_FIGHTER_VISUAL_ONLY === '1';
+assert.ok(!(visualOnly && closeMotion), 'close-motion and visual-only require different captures');
 const receipt = { sha: git('rev-parse', 'HEAD'), status: git('status', '--porcelain', '--untracked-files=no'), preview, visualOnly, runs: [] };
 if (!preview) {
   assert.equal(receipt.status, '', 'use a clean revision');
@@ -227,9 +228,19 @@ async function walk(test, [name, key, x, y, axis, sign]) {
   const { tick, idle } = await observe(test, near, capture);
   const release = await hold(test, key, x, y);
   const { actor, viewer } = test;
+  let movingFrames;
+  const progress = frame => (frame.rendered[axis] - capture.base) * sign;
+  const changesWhileMoving = (frames, pose) => pose?.grounded && articulated(idle, pose) &&
+    frames.some(f => f.grounded && progress(f) > 0.15 &&
+      Math.abs(f.rendered[axis] - pose.rendered[axis]) > 0.15 && articulated(pose, f));
   try {
-    await viewer.page.waitForFunction(({ axis, base, sign }) => fighterQA.frames.some(f =>
-      (f.rendered[axis] - base) * sign > 1), capture);
+    movingFrames = await until(`${name}: travelling poses while directional control is held`, async () => {
+      const { frames, pictureFrame } = await viewer.page.evaluate(() => ({
+        frames: fighterQA.frames, pictureFrame: fighterQA.pictureFrame,
+      }));
+      if (!frames.some(f => progress(f) > 1)) return false;
+      return (!roster.length || changesWhileMoving(frames, pictureFrame)) && frames.length;
+    });
   } finally {
     const last = actor.inputs.length;
     await release();
@@ -239,16 +250,11 @@ async function walk(test, [name, key, x, y, axis, sign]) {
     });
   }
   const result = await save(test, name);
+  result.movingFrames = movingFrames;
   result.wire = wire(test, tick);
   assert.ok(result.wire.some(p => (p.position[axis] - capture.base) * sign > 1));
   assert.ok(result.frames.every(f => dist3(f.pose, f.rendered) < 0.001));
-  if (roster.length) {
-    const captured = result.pictureFrame;
-    assert.ok(captured.grounded && articulated(idle, captured), `${name}: captured leg motion while travelling`);
-    assert.ok(result.frames.some(f => f.grounded && (f.rendered[axis] - capture.base) * sign > 0.15 &&
-      Math.abs(f.rendered[axis] - captured.rendered[axis]) > 0.15 && articulated(captured, f)),
-      `${name}: legs change across two travelling frames`);
-  }
+  if (roster.length) assert.ok(changesWhileMoving(result.frames.slice(0, movingFrames), result.pictureFrame));
   return result;
 }
 
