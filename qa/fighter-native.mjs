@@ -70,7 +70,8 @@ function addObserver() {
 
 const git = (...args) => execFileSync('git', args, { cwd: source, encoding: 'utf8' }).trim();
 const preview = process.env.QA_FIGHTER_PREVIEW === '1';
-const receipt = { sha: git('rev-parse', 'HEAD'), status: git('status', '--porcelain', '--untracked-files=no'), preview, runs: [] };
+const visualOnly = process.env.QA_FIGHTER_VISUAL_ONLY === '1';
+const receipt = { sha: git('rev-parse', 'HEAD'), status: git('status', '--porcelain', '--untracked-files=no'), preview, visualOnly, runs: [] };
 if (!preview) {
   assert.equal(receipt.status, '', 'use a clean revision');
   assert.equal(git('ls-files', '--others', '--exclude-standard', '--', 'client', 'server', 'shared', 'public'), '', 'commit all runtime assets');
@@ -283,6 +284,7 @@ async function scenario(test, result, look) {
     assert.equal(frame.look, look);
     assert.match(frame.rig, new RegExp(`^${roster[look]}(?:-[^.]+)?\\.glb$`));
   }
+  if (visualOnly) return;
   for (const step of look === 0 ? steps : [steps[0]]) result.motions[step[0]] = await walk(test, step);
   result.motions.jump = await jump(test);
 }
@@ -306,7 +308,7 @@ try {
       }
       console.log(label, 'pass');
     }
-    if (mobile && (!selectedLook || selectedLook === 'loader')) receipt.loader = await withPair(true, 0, 'mobile-loader', near, async (test, result) => {
+    if (!visualOnly && mobile && (!selectedLook || selectedLook === 'loader')) receipt.loader = await withPair(true, 0, 'mobile-loader', near, async (test, result) => {
       result.fighter = 'loader';
       result.motions.jump = await jump(test);
     }, true);
