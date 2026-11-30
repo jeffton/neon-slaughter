@@ -10,6 +10,8 @@ QA_VIDEO=1 node qa/fighter-native.mjs SOURCE EVIDENCE
 
 Two Chromium contexts enter a real loopback match through Play. The fixture fixes the Dispatch camera and actor positions; it does not change movement, animation, gameplay ticks or weapon logic. Native keyboard and Chromium touch separately drive forward/backward movement, both strafes and a jump. The receipt records authoritative snapshots and the actual remote scene's poses and leg quaternions. The baseline has no appearance field; builds with a roster exercise each look and check near/far geometry from the portrait viewer. Draw calls, triangles and frame intervals describe SwiftShader on the test host, not a phone or GPU.
 
+For a close motion comparison, set `QA_FIGHTER_LAYOUT=desktop QA_FIGHTER_MOTION_CLOSE=1 QA_VIDEO=1` to capture the right-side camera 3.24 m from the fighter at 840×540 without repeating the LOD samples.
+
 The solo loader fixture gives the bot one jump command; the stock server computes launch/landing, and a real browser renders the chassis. It does not cover the AI's choice of when to jump.
 
 The receipt identifies the source revision and hashes the Vite output with the read-only pose observer installed. The observer is inactive during draw/interval samples. A label on the loaded rig confirms which model traversed the production scene. Motion PNGs come from exact rendered frames inside the movement and airborne phases; `QA_VIDEO=1` retains the primary viewer's WebM.

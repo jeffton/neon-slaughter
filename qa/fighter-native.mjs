@@ -22,7 +22,10 @@ const [{ arenaById }, { Game }, { createArcServer }, { standable }] = await Prom
 const roster = existsSync(join(source, 'client/fighter-models.js')) ? (await fromSource('shared/fighters.js')).FIGHTERS : [];
 const arena = arenaById('dispatch');
 const start = { x: 0, y: 0, z: -13, yaw: Math.PI, pitch: 0, grounded: true, vy: 0 };
-const near = { x: 3, y: 0, z: -10, yaw: Math.PI / 4, pitch: -0.13, grounded: true, vy: 0 };
+const closeMotion = process.env.QA_FIGHTER_MOTION_CLOSE === '1';
+const near = closeMotion
+  ? { x: -2.95, y: 0, z: -11.65, yaw: Math.atan2(-2.95, 1.35), pitch: -0.22, grounded: true, vy: 0 }
+  : { x: 3, y: 0, z: -10, yaw: Math.PI / 4, pitch: -0.13, grounded: true, vy: 0 };
 const far = { ...near, x: 6, z: -7 };
 const side = { ...near, x: -2.2, z: -13, yaw: -Math.PI / 2, pitch: -0.14 };
 const rear = { ...side, z: -14.8, yaw: Math.atan2(-2.2, -1.8) };
@@ -130,7 +133,7 @@ async function withPair(mobile, look, label, cameraPose, run, botFixture = false
   const result = { mobile, fighter: roster[look] ?? 'riveter', motions: {} };
   let video;
   try {
-    const camera = mobile ? { width: 393, height: 695 } : { width: 640, height: 400 };
+    const camera = mobile ? { width: 393, height: 695 } : closeMotion ? { width: 840, height: 540 } : { width: 640, height: 400 };
     const views = [['viewer', camera]];
     if (!botFixture) views.push(['actor', { width: 390, height: 360 }]);
     for (const [name, viewport] of views) {
@@ -276,13 +279,15 @@ async function measure(test, place, label) {
 }
 
 async function scenario(test, result, look) {
-  result.near = await measure(test, near, 'near');
-  result.far = await measure(test, far, 'far');
-  const close = result.near.frame, distant = result.far.frame;
-  assert.ok(!close.distant && distant.distant && close.skinIndices > distant.skinIndices);
-  if (roster.length) for (const frame of [close, distant]) {
-    assert.equal(frame.look, look);
-    assert.match(frame.rig, new RegExp(`^${roster[look]}(?:-[^.]+)?\\.glb$`));
+  if (!closeMotion) {
+    result.near = await measure(test, near, 'near');
+    result.far = await measure(test, far, 'far');
+    const close = result.near.frame, distant = result.far.frame;
+    assert.ok(!close.distant && distant.distant && close.skinIndices > distant.skinIndices);
+    if (roster.length) for (const frame of [close, distant]) {
+      assert.equal(frame.look, look);
+      assert.match(frame.rig, new RegExp(`^${roster[look]}(?:-[^.]+)?\\.glb$`));
+    }
   }
   if (visualOnly) return;
   for (const step of look === 0 ? steps : [steps[0]]) result.motions[step[0]] = await walk(test, step);
