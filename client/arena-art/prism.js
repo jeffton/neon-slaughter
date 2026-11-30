@@ -184,9 +184,9 @@ function lensHouse({ box, piece }) {
 export function prismWorks(kit, arena, root) {
   root.background = new T.Color(0x172821);
   root.fog = new T.FogExp2(0x34463e, 0.011);
-  root.add(new T.HemisphereLight(0xedf1dd, 0x93958f, 1.24));
-  const key = new T.DirectionalLight(0xfff0ce, 1.36),
-    rim = new T.DirectionalLight(0xa0d5a6, 0.75);
+  root.add(new T.HemisphereLight(0xe6f2ff, 0x838888, 1.19));
+  const key = new T.DirectionalLight(0xfff2dc, 1.62),
+    rim = new T.DirectionalLight(0xa0e3cc, 0.65);
   key.position.set(-9, 16, 7);
   rim.position.set(14, 10, -12);
   root.add(key, rim);
