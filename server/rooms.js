@@ -108,16 +108,21 @@ export class Matches {
       this.syncSolo(true);
       return;
     }
-    for (const room of this.rooms) {
-      if (size(room) === 1) this.repairSingleton(room);
-    }
+    this.repairSingletons();
   }
 
-  repairSingleton(room) {
-    const other = [...this.rooms].filter(candidate => candidate !== room).sort(smallestFirst);
-    const available = other.find(hasSeat);
-    if (available) this.move(room.inputs.keys().next().value, available);
-    else this.move(this.moveCandidates(other)[0].id, room);
+  repairSingletons() {
+    const keep = this.keepRooms(roomsNeeded(this.byPlayer.size));
+    for (const room of this.rooms) {
+      if (size(room) !== 1 || keep.includes(room)) continue;
+      const destination = keep.find(candidate => size(candidate) === 1) ?? keep.find(hasSeat);
+      this.move(room.inputs.keys().next().value, destination);
+    }
+    for (const room of keep) {
+      if (size(room) !== 1) continue;
+      const donors = keep.filter(candidate => size(candidate) > 2);
+      this.move(this.moveCandidates(donors)[0].id, room);
+    }
   }
 
   drain(keep, donors, deaths, states) {

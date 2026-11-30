@@ -201,6 +201,42 @@ test('a departure sweep repairs the singleton after all vacancies are known', ()
   verify(matches);
 });
 
+test('two donor singletons move directly into the retained room', () => {
+  const matches = fixture();
+  joinRange(matches, 1, 24);
+  const [keep, ...donors] = matches.rooms;
+  const retained = entries(keep).slice(0, 6);
+  const transferred = donors.map(room => entries(room)[0]);
+  const keepLife = keep.life;
+  const donorLives = donors.map(room => room.life);
+
+  matches.leaveMany([...entries(keep).slice(6), ...donors.flatMap(room => entries(room).slice(1))]);
+
+  assert.deepEqual([...matches.rooms], [keep]);
+  assert.deepEqual(entries(keep), [...retained, ...transferred]);
+  assert.equal(keep.life, keepLife + 2);
+  assert.deepEqual(donors.map(room => room.life), donorLives);
+  verify(matches);
+});
+
+test('a retained singleton takes a donor singleton without borrowing from the full room', () => {
+  const matches = fixture();
+  joinRange(matches, 1, 24);
+  const [full, keep, donor] = matches.rooms;
+  const [stays, ...leavingKeep] = entries(keep);
+  const [moves, ...leavingDonor] = entries(donor);
+  const membership = occupant(matches, stays).membership;
+  const fullLife = full.life;
+
+  matches.leaveMany([...leavingKeep, ...leavingDonor]);
+
+  assert.deepEqual([...matches.rooms], [full, keep]);
+  assert.deepEqual(entries(keep), [stays, moves]);
+  assert.equal(occupant(matches, stays).membership, membership);
+  assert.equal(full.life, fullLife);
+  verify(matches);
+});
+
 test('one sweep leaves a single survivor in place and starts only their solo bots', () => {
   const matches = fixture();
   joinRange(matches, 1, 9);
