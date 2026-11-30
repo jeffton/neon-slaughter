@@ -13,7 +13,7 @@ function pickups(kit, pads) {
 
 export function buildNewArena(root, arena) {
   const prism = arena.id === 'prism';
-  const kit = sceneKit(root, arena.palette, prism);
+  const kit = sceneKit(root);
   const camera = (prism ? prismWorks : switchyardWorks)(kit, arena, root);
   pickups(kit, arena.pads);
   kit.flush();
