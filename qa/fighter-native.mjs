@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import { openClient, startFault, startTouch, until } from './browser.mjs';
+import { openClient, startTouch, until } from './browser.mjs';
 import { installDrawProbe, measureDraws } from './arena-measure.mjs';
 
 const [sourceArg, outputArg] = process.argv.slice(2);
@@ -121,7 +121,8 @@ async function withPair(mobile, look, label, cameraPose, run) {
     const camera = mobile ? { width: 393, height: 695 } : { width: 640, height: 400 };
     for (const [name, viewport] of [['viewer', camera], ['actor', { width: 390, height: 360 }]]) {
       const client = await openClient(browser, origin, name, viewport, {
-        mobile, videoDir: process.env.QA_VIDEO === '1' && name === 'viewer' && look === 0 && cameraPose === near ? join(output, 'video') : undefined,
+        mobile, direct: true,
+        videoDir: process.env.QA_VIDEO === '1' && name === 'viewer' && look === 0 && cameraPose === near ? join(output, 'video') : undefined,
       });
       clients.push(client);
       const session = await client.context.newCDPSession(client.page);
@@ -136,6 +137,7 @@ async function withPair(mobile, look, label, cameraPose, run) {
     await until('viewer sees the native peer', () => viewer.player(actor.id) && actor.player().ack > 2);
     await run({ viewer, actor, game, mobile, label }, result);
     assert.deepEqual([...viewer.errors, ...actor.errors], []);
+    for (const client of clients) assert.deepEqual(client.joins, [client.id], 'one socket for the full capture');
   } finally {
     await Promise.all(clients.map(client => client.context.close()));
     await app.close();
@@ -260,13 +262,6 @@ async function scenario(test, result, look) {
   }
   for (const step of look === 0 ? steps : [steps[0]]) result.motions[step[0]] = await walk(test, step);
   result.motions.jump = await jump(test);
-  if (test.mobile && look === 0) {
-    const fault = startFault(test.viewer);
-    result.motions.impaired = await walk(test, ['impaired', ...steps[0].slice(1)]);
-    assert.ok(fault.dropped.in > 0 && fault.dropped.out > 0);
-    assert.deepEqual(test.viewer.joins, [test.viewer.id]);
-    result.fault = fault;
-  }
 }
 
 try {

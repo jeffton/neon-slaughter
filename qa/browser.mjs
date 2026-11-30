@@ -60,14 +60,7 @@ function traceSocket(client, route) {
     }
     const send = () => {
       if (!active) return;
-      if (side === 'out' && message.t === 'input') client.inputs.push(message);
-      if (side === 'in') {
-        if (message.t === 'hello') {
-          client.id = message.id;
-          client.joins.push(message.id);
-        }
-        if (Array.isArray(message.players)) client.snapshots.push(message);
-      }
+      recordPacket(client, message, side);
       sender.send(raw);
     };
     if (!impaired) return send();
@@ -96,7 +89,31 @@ function traceSocket(client, route) {
   });
 }
 
-export async function openClient(browser, origin, name, viewport, { mobile = false, videoDir } = {}) {
+function recordPacket(client, message, side) {
+  if (side === 'out' && message.t === 'input') client.inputs.push(message);
+  if (side !== 'in') return;
+  if (message.t === 'hello') {
+    client.id = message.id;
+    client.joins.push(message.id);
+  }
+  if (Array.isArray(message.players)) client.snapshots.push(message);
+}
+
+async function observeSocket(client) {
+  const cdp = await client.context.newCDPSession(client.page);
+  await cdp.send('Network.enable');
+  const match = new Set();
+  cdp.on('Network.webSocketCreated', ({ requestId, url }) => {
+    if (new URL(url).pathname === '/socket') match.add(requestId);
+  });
+  for (const [event, side] of [['Sent', 'out'], ['Received', 'in']]) {
+    cdp.on(`Network.webSocketFrame${event}`, ({ requestId, response }) => {
+      if (match.has(requestId) && response.opcode === 1) recordPacket(client, JSON.parse(response.payloadData), side);
+    });
+  }
+}
+
+export async function openClient(browser, origin, name, viewport, { mobile = false, videoDir, direct = false } = {}) {
   const context = await browser.newContext({
     viewport, deviceScaleFactor: 1, isMobile: mobile, hasTouch: mobile,
     ...(videoDir && { recordVideo: { dir: videoDir, size: viewport } }),
@@ -120,7 +137,8 @@ export async function openClient(browser, origin, name, viewport, { mobile = fal
   page.on('console', msg => { if (msg.type() === 'error') client.errors.push(msg.text()); });
   page.on('response', response => { if (response.status() >= 400) client.errors.push(`${response.status()} ${response.url()}`); });
   await page.addInitScript(installBrowserObservers);
-  await page.routeWebSocket('**/socket', route => traceSocket(client, route));
+  if (direct) await observeSocket(client);
+  else await page.routeWebSocket('**/socket', route => traceSocket(client, route));
   return client;
 }
 
