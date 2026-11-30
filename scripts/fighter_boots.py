@@ -79,14 +79,13 @@ def cover_toes(model, style):
         offset += len(points)
         target_x = side * center
         foot = np.argmin((x - target_x) ** 2 + (y - 0.052) ** 2 + (z - 0.040) ** 2)
-        outsole = np.argmin((x - target_x) ** 2 + (y - 0.002) ** 2 + (z - 0.044) ** 2)
         fore = np.clip((points[:, 2] - 0.056) / 0.049, 0, 1)
         weights = np.zeros((count, 4))
         weights[:, 0], weights[:, 1] = 1 - fore, fore
         bone_indices = [joints.index('foot_' + suffix), joints.index('ball_' + suffix), 0, 0]
         stream['POSITION'].append(points)
         stream['NORMAL'].append(surface_normals(points, faces))
-        stream['TEXCOORD_0'].append(np.where(points[:, 1, None] > 0.022, body_uv[foot], body_uv[outsole]))
+        stream['TEXCOORD_0'].append(np.tile(body_uv[foot], (count, 1)))
         stream['JOINTS_0'].append(np.tile(bone_indices, (count, 1)))
         stream['WEIGHTS_0'].append(weights)
     for name, items in stream.items():
