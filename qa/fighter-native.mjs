@@ -54,7 +54,7 @@ function addObserver() {
             skinIndices += part.geometry.index?.count ?? part.geometry.attributes.position.count;
             if (part.userData.qaAsset) rig = part.userData.qaAsset;
           }
-          if (/^(thigh|calf|foot)_[lr]$/.test(part.name)) legs.push([part.name, ...part.quaternion.toArray()]);
+          if (part.name === 'Body' || /^(thigh|calf|foot)_[lr]$/.test(part.name)) legs.push([part.name, ...part.quaternion.toArray()]);
         });
         const frame = { time: performance.now(), tick: state.tick, rig, skinIndices, legs,
           camera: camera.position.toArray(), rendered: actor.position.toArray(), pose: [pose.x, pose.y, pose.z],
@@ -101,14 +101,25 @@ const steps = [
   ['left', 'KeyA', -1, 0, 0, 1], ['right', 'KeyD', 1, 0, 0, -1],
 ];
 
-async function withPair(mobile, look, label, cameraPose, run) {
-  const game = new Game({ arena, bots: 0, random: () => 0 });
+async function withPair(mobile, look, label, cameraPose, run, botFixture = false) {
+  const game = new Game({ arena, bots: botFixture ? 1 : 0, random: () => 0 });
+  let jumpBot = false;
+  if (botFixture) {
+    const command = game.command.bind(game);
+    game.command = actor => {
+      if (!actor.bot) return command(actor);
+      const jump = jumpBot;
+      jumpBot = false;
+      return { x: 0, z: 0, yaw: start.yaw, pitch: 0, jump, fire: false };
+    };
+  }
   if (roster.length) game.nextLook = (look + roster.length - 1) % roster.length;
   const joinPlayer = game.join.bind(game);
   game.join = id => {
     const pose = game.players.size === 0 ? cameraPose : start;
     joinPlayer(id);
     Object.assign(game.players.get(id), pose);
+    if (botFixture) Object.assign(game.players.get('bot:0'), start);
   };
   const app = createArcServer({ game, dist, transport: { now: () => 1 } });
   app.server.listen(0, '127.0.0.1');
@@ -119,7 +130,9 @@ async function withPair(mobile, look, label, cameraPose, run) {
   let video;
   try {
     const camera = mobile ? { width: 393, height: 695 } : { width: 640, height: 400 };
-    for (const [name, viewport] of [['viewer', camera], ['actor', { width: 390, height: 360 }]]) {
+    const views = [['viewer', camera]];
+    if (!botFixture) views.push(['actor', { width: 390, height: 360 }]);
+    for (const [name, viewport] of views) {
       const client = await openClient(browser, origin, name, viewport, {
         mobile, direct: true,
         videoDir: process.env.QA_VIDEO === '1' && name === 'viewer' && look === 0 && cameraPose === near ? join(output, 'video') : undefined,
@@ -131,11 +144,11 @@ async function withPair(mobile, look, label, cameraPose, run) {
       if (name === 'viewer') await client.page.addInitScript(installDrawProbe);
       await client.go();
     }
-    const [viewer, actor] = clients;
+    const [viewer, actor = { id: 'bot:0' }] = clients;
     video = viewer.page.video();
-    if (!mobile) await actor.page.waitForFunction(() => Boolean(document.pointerLockElement));
-    await until('viewer sees the native peer', () => viewer.player(actor.id) && actor.player().ack > 2);
-    await run({ viewer, actor, game, mobile, label }, result);
+    if (!mobile && !botFixture) await actor.page.waitForFunction(() => Boolean(document.pointerLockElement));
+    await until('viewer sees the remote actor', () => viewer.player(actor.id) && (botFixture || actor.player().ack > 2));
+    await run({ viewer, actor, game, mobile, label, trigger: botFixture ? () => { jumpBot = true; } : undefined }, result);
     assert.deepEqual([...viewer.errors, ...actor.errors], []);
     for (const client of clients) assert.deepEqual(client.joins, [client.id], 'one socket for the full capture');
   } finally {
@@ -209,10 +222,18 @@ async function walk(test, [name, key, x, y, axis, sign]) {
   const capture = { axis, base: pos(start)[axis], sign, min: 0.6 };
   const { tick, idle } = await observe(test, near, capture);
   const release = await hold(test, key, x, y);
+  const { actor, viewer } = test;
   try {
-    await test.viewer.page.waitForFunction(({ axis, base, sign }) => fighterQA.frames.some(f =>
+    await viewer.page.waitForFunction(({ axis, base, sign }) => fighterQA.frames.some(f =>
       (f.rendered[axis] - base) * sign > 1), capture);
-  } finally { await release(); }
+  } finally {
+    const last = actor.inputs.length;
+    await release();
+    await until('server acknowledges released directional control', () => {
+      const stop = actor.inputs.slice(last).find(input => input.x === 0 && input.z === 0);
+      return stop && actor.player().ack >= stop.seq;
+    });
+  }
   const result = await save(test, name);
   result.wire = wire(test, tick);
   assert.ok(result.wire.some(p => (p.position[axis] - capture.base) * sign > 1));
@@ -229,14 +250,16 @@ async function walk(test, [name, key, x, y, axis, sign]) {
 
 async function jump(test) {
   const { tick, idle } = await observe(test, near, { axis: 1, base: start.y, sign: 1, min: 0.85 });
-  if (test.mobile) await test.actor.page.locator('#jump').tap();
+  if (test.trigger) test.trigger();
+  else if (test.mobile) await test.actor.page.locator('#jump').tap();
   else await test.actor.page.keyboard.press('Space');
   await test.viewer.page.waitForFunction(() => fighterQA.picture && fighterQA.frames.at(-1)?.grounded);
   const result = await save(test, 'jump');
   result.wire = wire(test, tick);
   assert.ok(result.wire.some(p => !p.grounded && p.position[1] > 0.9));
   assert.ok(!result.pictureFrame.grounded && result.pictureFrame.skinIndices > 0);
-  if (roster.length) assert.ok(articulated(idle, result.pictureFrame), 'airborne figure tucks or extends its legs');
+  if (roster.length) assert.ok(result.frames.some(frame => !frame.grounded && articulated(idle, frame)),
+    test.trigger ? 'airborne loader tilts its chassis' : 'airborne fighter tucks or extends its legs');
   return result;
 }
 
@@ -280,6 +303,10 @@ try {
       }
       console.log(label, 'pass');
     }
+    if (mobile) receipt.loader = await withPair(true, 0, 'mobile-loader', near, async (test, result) => {
+      result.fighter = 'loader';
+      result.motions.jump = await jump(test);
+    }, true);
   }
   assert.ok(receipt.runs.length);
   receipt.pass = true;
