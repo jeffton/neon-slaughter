@@ -41,6 +41,7 @@ export function interpolateRemote(from, to, alpha) {
 
 export function createNetwork({ url, name, onState, onStatus } = {}) {
   const endpoint = url ? new URL(url) : new URL('/socket', location.href.replace(/^http/, 'ws'));
+  endpoint.searchParams.set('v', '2');
   if (name) endpoint.searchParams.set('name', name);
   const visibility = globalThis.document;
   let hiddenAt = visibility?.hidden ? Date.now() : undefined;
