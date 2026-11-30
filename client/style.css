@@ -403,8 +403,16 @@ button {
     0 0 32px #16bfdb59;
 }
 .intro h1 em {
+  display: inline-block;
+  padding-block: 0.3em;
+  margin-block: -0.3em;
   color: #ff8fa9;
   text-shadow: 0 2px 0 #512043, 0 0 12px #ff357454;
+  mask-image: linear-gradient(174deg,
+    #000 calc(50% - 0.12em),
+    #0002 calc(50% - 0.12em) calc(50% - 0.065em),
+    #000 calc(50% - 0.065em)
+  );
 }
 #start {
   --plate: #a7fff1;
