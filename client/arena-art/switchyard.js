@@ -6,6 +6,7 @@ import {
   cableSide,
   industrialPanel,
   shelterHardware,
+  switchActuator,
   tractionTruss,
 } from './switchyard-equipment.js';
 
@@ -181,8 +182,10 @@ function platforms(kit, arena) {
         }
         cableSide(kit, x, s, w, d);
       }
-    } else if (mat === 'cargo' || mat === 'case') {
+    } else if (mat === 'cargo' || (mat === 'case' && y - h / 2 < 1)) {
       industrialPanel(kit, { x, y, z, w, h, d });
+    } else if (mat === 'case') {
+      switchActuator(kit, { x, y, z, w, h, d });
     } else if (mat === 'roof') {
       shelterHardware(kit, { x, y, z, w, h, d });
     }

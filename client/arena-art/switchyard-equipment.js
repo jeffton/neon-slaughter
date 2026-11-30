@@ -153,6 +153,61 @@ export function industrialPanel({ box, bar, piece }, { x, y, z, w, h, d }) {
     }
 }
 
+export function switchActuator({ box, piece }, { x, y, z, w, h, d }) {
+  const lid = y + h / 2;
+  box(iron, x, lid + 0.012, z, w * 0.87, 0.023, d * 0.88);
+  box(plate, x, lid + 0.027, z, w * 0.69, 0.019, d * 0.72);
+  for (const dx of [-0.27, -0.15, 0.15, 0.27]) {
+    box(frame, x + dx * w, lid + 0.046, z, 0.108, 0.031, d * 0.6);
+  }
+  box(brass, x, lid + 0.041, z, 0.32, 0.019, d * 0.39);
+
+  for (const s of [-1, 1]) {
+    const end = z + s * (d / 2 + 0.015);
+    box(frame, x, y, end, w * 0.68, h * 0.61, 0.027);
+    box(iron, x, y + 0.045, end + s * 0.019, w * 0.54, h * 0.36, 0.019);
+    for (const t of [-1, 1])
+      box(
+        plate,
+        x + t * w * 0.075,
+        y + 0.045,
+        end + s * 0.039,
+        0.061,
+        0.2,
+        0.025,
+      );
+    box(steel, x, y + 0.104, end + s * 0.045, w * 0.17, 0.052, 0.03);
+    for (const t of [-1, 1])
+      piece(
+        'tube',
+        brass,
+        x + t * w * 0.267,
+        y + 0.22 * h,
+        end + s * 0.035,
+        0.075,
+        0.021,
+        0.075,
+        Math.PI / 2,
+      );
+
+    const face = x + s * (w / 2 + 0.014);
+    box(frame, face, y - 0.04 * h, z, 0.024, h * 0.71, d * 0.81);
+    for (const f of [-0.26, 0.24])
+      box(
+        plate,
+        face + s * 0.024,
+        y - 0.048 * h,
+        z + f * d,
+        0.032,
+        h * 0.63,
+        0.105,
+      );
+    box(plate, face + s * 0.017, y - h * 0.03, z, 0.026, h * 0.45, d * 0.34);
+    box(iron, face + s * 0.033, y - h * 0.03, z, 0.016, h * 0.34, d * 0.27);
+    box(brass, face + s * 0.05, y + 0.076 * h, z, 0.028, 0.062, d * 0.13);
+  }
+}
+
 export function cableSide({ box, piece }, x, side, w, d) {
   const face = x + side * (w / 2 + 0.027);
   for (const y of [0.51, 0.64, 0.93])
