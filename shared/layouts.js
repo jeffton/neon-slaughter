@@ -67,52 +67,79 @@ function switchyard() {
   return arena;
 }
 
-function prismGallery({ box, route, spawn }, side, end) {
-  const p = (x, z) => [side * x, end * z];
-  const shell = side !== end;
-  if (shell) {
-    box(side * 16, 1.65, end * 8, 0.9, 3.3, 6, 'pier');
-    box(side * 18.4, 3.4, end * 8, 5.7, 0.2, 6, 'roof');
-    box(side * 20.85, 1.65, end * 7, 0.8, 3.3, 1.35, 'pier');
-  } else {
-    box(side * 16, 1.42, end * 8.1, 1.8, 2.84, 5.8, 'cargo');
+function westArcade({ box }) {
+  function bay(z, depth) {
+    box(-15.2, 1.15, z, 1, 2.3, depth, 'arcWall');
+    for (const end of [-1, 1]) {
+      box(-15.2, 2.8, z + end * (depth / 2 - 0.17), 0.48, 1, 0.34, 'mullion');
+    }
   }
-  const screenHeight = shell ? 2.86 : 2.62;
-  box(side * 8, screenHeight / 2, end * 12.35, shell ? 6.4 : 5.8, screenHeight, 1.4, 'case');
-  route(p(16, 0), p(16, 3.5), p(19, 4.2), p(19, 9), p(19, 13.8), p(13, 15), p(8, 15.3), p(3, 15.3), p(3, 11));
-  route(p(16, 3.5), p(13, 4));
-  route(p(19, 13.8), p(14, 12), p(13, 11));
-  route(p(13, 11), p(8, 10.6), p(3, 11));
-  spawn(...p(19, 9), ...p(17.6, 13.8));
-  spawn(...p(8, 15.3), ...p(3, 14.8));
+  bay(-5.8, 7.6);
+  bay(4.8, 4.2);
+  box(-12.9, 1.65, 6.4, 3.6, 3.3, 1, 'arcWall');
+  box(-18.3, 3.48, -1.35, 7.4, 0.36, 16.5, 'roof');
+  box(-19.9, 1.6, -1.5, 4.2, 3.2, 1.15, 'arcFoot');
+}
+
+function eastWalk({ box, stairs }) {
+  box(14.5, 1, 0, 4.6, 2, 12, 'eastBench');
+  stairs(14.5, -6, 0, -1, 4.6);
+  stairs(14.5, 6, 0, 1, 4.6);
+  box(16.2, 2.98, 1.5, 1.2, 1.96, 4, 'sightglass');
+  box(10.4, 1.38, -11.9, 6.2, 2.76, 1.2, 'sightglass');
+}
+
+function prismRoutes(route) {
+  route([-10, 0], [-13, 0], [-17, 0]);
+  route([-17, 0], [-17, -4], [-18, -5], [-18, -11], [-12, -12], [-11, -7], [-10, 0]);
+  route([-17, 0], [-19, 4], [-18, 9.5], [-11, 9], [-8, 6], [-10, 0]);
+  route([-11, -7], [-7, -7], [-3, -8], [0, -10]);
+  route([-12, -12], [-11.6, -15], [-3, -14], [2, -15], [6.4, -11.9], [6.5, -8], [0, -10]);
+  route([2, -15], [14, -15], [14, -12], [14.5, -10.6]);
+  route([6.5, -8], [10, -6], [11.6, -10.6], [14.5, -10.6]);
+  route([10, -6], [10, 0], [11, 6], [7, 7], [0, 10]);
+  route([7, 7], [11.7, 9.2], [11.7, 10.6], [14.5, 10.6]);
+  route([-11, 9], [-6, 12], [0, 10], [-1, 15], [6, 15.5], [12, 14], [14.5, 10.6]);
+  route([14.5, 10.6], [14.5, 5, 2], [14.5, 0, 2], [14.5, -5, 2], [14.5, -10.6]);
+  route([14.5, -10.6], [18, -9], [18, -3], [18.5, 4], [18, 9], [14.5, 10.6]);
 }
 
 function prism() {
-  const { arena, box, route, spawn, pad, stairs } = hall('prism', 'Prism', {
+  const hallKit = hall('prism', 'Prism', {
     floor: 0x3f394e, wall: 0x38304e, deck: 0x947fae, cargo: 0x7342a3, accent: 0xca62ff, secondary: 0xc6ff49,
   }, 22, 18);
+  const { arena, box, route, spawn, pad, stairs } = hallKit;
   box(0, 1, 0, 10, 2, 10, 'deck');
-  for (const s of [-1, 1]) {
-    stairs(s * 5, 0, s, 0, 3.8);
-    stairs(0, s * 5, 0, s, 3.8);
-    route([0, 0, 2], [s * 4, 0, 2], [s * 10, 0], [s * 16, 0]);
-    route([0, 0, 2], [0, s * 4, 2], [0, s * 10], [0, s * 11]);
-    box(s * 3.25, 2.92, s * 2.85, 1.15, 1.84, 2.65, 'pier');
-    box(s * 13, 1.32, s * 1.8, 4.1, 2.64, 1.1, 'cargo');
-    box(s * 20.3, 1.27, s * 1.6, 3.4, 2.54, 1.8, 'cargo');
-    box(s * 0.9, 1.43, s * 16.3, 1.45, 2.86, 3.4, 'pier');
-    for (const e of [-1, 1]) {
-      box(s * 10, 1.6, e * 8, 3, 3.2, 3, 'pier');
-      box(s * 7, 0.7, e * 8, 3, 1.4, 1.8, 'case');
-      prismGallery({ box, route, spawn }, s, e);
-      route([s * 10, 0], [s * 10, e * 4], [s * 6, e * 4], [s * 5.8, e * 5.8], [s * 3, e * 7], [s * 3, e * 10], [0, e * 10]);
-      route([s * 10, e * 4], [s * 13, e * 4], [s * 13, e * 8], [s * 13, e * 11], [s * 13, e * 15]);
-      route([s * 3, e * 10], [s * 3, e * 11], [0, e * 11]);
-    }
+  box(-3.55, 3.08, 2.5, 1.45, 2.16, 2.8, 'reticle');
+  for (const sign of [-1, 1]) {
+    stairs(sign * 5, 0, sign, 0, 3.8);
+    stairs(0, sign * 5, 0, sign, 3.8);
+    route([0, 0, 2], [sign * 4, 0, 2], [sign * 10, 0]);
+    route([0, 0, 2], [0, sign * 4, 2], [0, sign * 10]);
   }
+  westArcade(hallKit);
+  eastWalk(hallKit);
+  box(-6.3, 1.6, -11.3, 7.8, 3.2, 2.3, 'iris');
+  box(-1.5, 0.55, -11.3, 1.8, 1.1, 2.3, 'irisFoot');
+  box(5.8, 0.57, 11.6, 10.1, 1.14, 2.9, 'planter');
+  box(9, 2.04, 12.35, 3.7, 1.8, 1.4, 'herbarium');
+  prismRoutes(route);
+  function entrance(point, aim, ...exits) {
+    spawn(...point, ...aim);
+    for (const exit of exits) route(point, exit);
+  }
+  entrance([-20, -7], [-17, -4], [-18, -5], [-17, -4], [-18, -11]);
+  entrance([-4.5, -13], [0.5, -15], [-3, -14], [2, -15], [-11.6, -15]);
+  entrance([17.5, 2], [18, 10], [18.5, 4], [18, -3], [18, 9]);
+  entrance([-11, -12], [-15, -12], [-12, -12], [-11.6, -15], [-11, -7]);
+  entrance([-19.5, 5], [-18, 9.5], [-19, 4], [-18, 9.5], [-17, 0]);
+  entrance([-13.5, 7.5], [-8, 7.6], [-11, 9], [-18, 9.5], [-10.5, 7.6]);
+  route([-10.5, 7.6], [-8, 6]);
+  entrance([11.5, 13], [6, 15.5], [12, 14], [11.7, 10.6], [6, 15.5]);
+  spawn(14, -12, 14.5, -6);
   pad('apex', 'lance', 0, 0, 2);
-  pad('ultraviolet', 'fan', -3, -10);
-  pad('ion', 'orb', 13, 8);
+  pad('ultraviolet', 'fan', -11, 9);
+  pad('ion', 'orb', 0, -10);
   return arena;
 }
 

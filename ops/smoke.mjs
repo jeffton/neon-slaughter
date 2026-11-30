@@ -71,7 +71,7 @@ async function verifyUpgradeRoute(path, expectedStatus) {
 
 async function verifyProtocolGate() {
     await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`, 400);
-    await verifyUpgradeRoute('/socket?v=2', 426);
+    await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION - 1}`, 426);
     await verifyUpgradeRoute('/socket', 426);
 }
 
@@ -96,7 +96,7 @@ async function verifyRetired() {
     }
     await verifyUpgradeRoute('/socket', 410);
     await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`, 410);
-    await verifyUpgradeRoute('/socket?v=2', 410);
+    await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION - 1}`, 410);
 }
 
 async function verifyRedirect(secureOrigin) {

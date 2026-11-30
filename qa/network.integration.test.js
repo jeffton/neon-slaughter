@@ -731,7 +731,7 @@ test('outdated clients cannot trigger a split by attempting to join', async (t) 
     return join(...args);
   };
 
-  for (const path of ['', '?name=Old', '?v=1', '?v=2', `?v=${WEBSOCKET_PROTOCOL_VERSION + 1}`]) {
+  for (const path of ['', '?name=Old', '?v=1', '?v=2', `?v=${WEBSOCKET_PROTOCOL_VERSION - 1}`, `?v=${WEBSOCKET_PROTOCOL_VERSION + 1}`]) {
     const status = await new Promise((resolve, reject) => {
       const socket = new WebSocket(endpoint + path);
       socket.on('unexpected-response', (_request, response) => {

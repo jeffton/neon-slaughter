@@ -1,1 +1,1 @@
-export const WEBSOCKET_PROTOCOL_VERSION = 3;
+export const WEBSOCKET_PROTOCOL_VERSION = 4;

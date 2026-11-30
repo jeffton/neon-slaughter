@@ -1,6 +1,7 @@
 import * as T from 'three';
 import { vaultSurfaces } from './prism-stone.js';
 import { observationLabs } from './prism-labs.js';
+import { prismRelief } from './prism-relief.js';
 
 const steel = 0x385749,
   rail = 0x969c8b,
@@ -8,73 +9,6 @@ const steel = 0x385749,
   ceramic = 0xc5bfa5;
 const lime = 0xa5f46c,
   emerald = 0x56d78a;
-
-function opticalBench({ piece, box, bar }, arena) {
-  for (const { x, y, z, w, h, d, mat } of arena.boxes) {
-    const top = y + h / 2;
-    if (mat === 'stair') {
-      const alongX = w < d,
-        s = Math.sign(alongX ? x : z);
-      box(
-        rail,
-        x + (alongX ? s * 0.18 : 0),
-        top + 0.005,
-        z + (alongX ? 0 : s * 0.18),
-        alongX ? 0.087 : w - 0.24,
-        0.014,
-        alongX ? d - 0.24 : 0.087,
-      );
-      continue;
-    }
-    if (!['pier', 'case', 'cargo', 'deck', 'roof'].includes(mat)) continue;
-    const rim = Math.min(0.22, h * 0.18);
-    for (const sign of [-1, 1]) {
-      box(iron, x, y + h * 0.5 - rim * 0.6, z + sign * (d / 2 + 0.012), w, rim, 0.035);
-      box(rail, x, y + h * 0.5 - rim * 0.98, z + sign * (d / 2 + 0.025), w - 0.1, 0.033, 0.034);
-      box(iron, x + sign * (w / 2 + 0.012), y + h * 0.5 - rim * 0.6, z, 0.035, rim, d);
-      box(rail, x + sign * (w / 2 + 0.025), y + h * 0.5 - rim * 0.98, z, 0.034, 0.033, d - 0.1);
-    }
-    if (mat === 'deck') {
-      for (const side of [-1, 1])
-        for (const end of [-1, 1]) {
-          box(steel, side * 4.35, 2.01, end * 4.35, 0.94, 0.025, 0.94, 0, Math.PI / 4);
-          piece('tube', ceramic, side * 4.35, 2.041, end * 4.35, 0.68, 0.04, 0.68);
-          piece('tube', iron, side * 4.35, 2.066, end * 4.35, 0.53, 0.025, 0.53);
-          bar(lime, side * 4.35, 2.083, end * 4.35, 0.37, 0.014, 0.037, 0, side * end * 0.7);
-        }
-    } else if (mat === 'pier' && w > 2 && d > 2) {
-      for (const side of [-1, 1]) {
-        piece('tube', rail, x, y, z + side * (d / 2 + 0.026), 1.35, 0.045, 1.35, Math.PI / 2);
-        piece('tube', iron, x, y, z + side * (d / 2 + 0.056), 1.18, 0.033, 1.18, Math.PI / 2);
-        piece('tube', 0x537c5e, x, y, z + side * (d / 2 + 0.073), 0.91, 0.022, 0.91, Math.PI / 2);
-        for (let i = 0; i < 6; i++) {
-          const a = (i * Math.PI) / 3,
-            rx = x + 0.32 * Math.cos(a),
-            ry = y + 0.32 * Math.sin(a);
-          box(steel, rx, ry, z + side * (d / 2 + 0.094), 0.41, 0.094, 0.032, 0, 0, a - 0.72);
-        }
-      }
-      piece('tube', iron, x, top + 0.023, z, 2.17, 0.045, 2.17);
-      piece('tube', 0x355c45, x, top + 0.053, z, 1.91, 0.034, 1.91);
-      for (let j = 0; j < 5; j++) {
-        const a = j * 2.4;
-        piece(
-          'shard',
-          j % 2 ? 0x90ab7d : 0xb6bc88,
-          x + 0.52 * Math.cos(a),
-          top + 0.13,
-          z + 0.52 * Math.sin(a),
-          0.48,
-          0.29,
-          0.37,
-          0,
-          -a,
-          0.34,
-        );
-      }
-    }
-  }
-}
 
 function gallery({ box, bar, piece }, bounds) {
   for (const isEnd of [true, false])
@@ -195,7 +129,7 @@ export function prismWorks(kit, arena, root) {
   const zWall = walls.find(box => box.z > 0);
   const bounds = { x: xWall.x - xWall.w / 2, z: zWall.z - zWall.d / 2 };
   vaultSurfaces(root, arena, bounds);
-  opticalBench(kit, arena);
+  prismRelief(kit, root, arena);
   gallery(kit, bounds);
   lensHouse(kit, bounds);
   observationLabs(kit, root, bounds);

@@ -14,8 +14,8 @@ function sampler(id) {
 test('shaded shelter interiors do not leak onto exposed roofs or glass sky', () => {
   for (const [id, x, z, edge, top] of [
     ['switchyard', 17, 9.3, 2.8, 3.28],
-    ['prism', -18.4, 8, 3.05, 3.78],
-    ['prism', 18.4, -8, 3.05, 3.78],
+    ['prism', -18, 3, 3.05, 3.78],
+    ['prism', -18, -6, 3.05, 3.78],
   ]) {
     const sample = sampler(id);
     assert(sample(x, edge, z) > sample(x, 0.18, z));
@@ -25,9 +25,9 @@ test('shaded shelter interiors do not leak onto exposed roofs or glass sky', () 
   assert.equal(sampler('switchyard')(19.5, 2, 0), 0);
 });
 
-test('Prism pier contact is localized to the base, not the entire facade or open court', () => {
+test('Prism iris contact is localized to the base, not the entire facade or open court', () => {
   const sample = sampler('prism');
-  assert(sample(11.73, 0.18, 8) > 0);
-  assert.equal(sample(11.73, 1.5, 8), 0);
-  assert.equal(sample(12.5, 0.18, 8.3), 0);
+  assert(sample(-10.53, 0.18, -11.3) > 0);
+  assert.equal(sample(-10.53, 1.5, -11.3), 0);
+  assert.equal(sample(-11.3, 0.18, -11.3), 0);
 });

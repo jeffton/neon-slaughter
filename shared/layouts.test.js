@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { arenas } from './arena.js';
-import { DT, move, standable } from './motion.js';
+import { DT, EYE_HEIGHT, coverDistance, move, standable } from './motion.js';
+
+test('Prism starts have real cover from one another and a choice of exits', () => {
+  const { boxes, spawns } = arenas.find(a => a.id === 'prism');
+  for (const spawn of spawns) {
+    for (const rival of spawns) {
+      if (rival === spawn) continue;
+      const dx = rival.x - spawn.x, dz = rival.z - spawn.z;
+      const gap = Math.hypot(dx, dz);
+      const eye = { ...spawn, y: spawn.y + EYE_HEIGHT };
+      assert.ok(coverDistance(eye, { x: dx / gap, y: 0, z: dz / gap }, gap, boxes) < gap,
+        `uncovered start: (${spawn.x}, ${spawn.z}) to (${rival.x}, ${rival.z})`);
+    }
+    const headings = Array.from({ length: 16 }, (_, i) => i * Math.PI / 8);
+    const exits = headings.filter(yaw => {
+      let p = { ...spawn, grounded: true, vy: 0 };
+      for (let i = 0; i < 22; i++) p = move(p, { yaw, pitch: 0, x: 0, z: 1 }, DT, boxes);
+      return Math.hypot(p.x - spawn.x, p.z - spawn.z) >= 3;
+    });
+    assert.ok(exits.some(a => exits.some(b => Math.cos(a - b) < 0.001)), `one-way spawn: ${JSON.stringify(spawn)}`);
+  }
+});
 
 for (const arena of arenas.slice(1)) {
   test(`${arena.name} pickup and spawn routes are walkable in both directions`, () => {

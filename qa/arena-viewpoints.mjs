@@ -14,7 +14,7 @@ const viewpoints = {
   ],
   prism: [
     ['court-stairs', [0, 0, 12], [0, 2, 3.8]],
-    ['pylon-cover', [15, 0, 12], [7, 0, 10.7]],
+    ['south-court', [-13, 0, 13], [-7, 0, 10.7]],
   ],
 };
 const position = ([x, y, z]) => ({ x, y, z });

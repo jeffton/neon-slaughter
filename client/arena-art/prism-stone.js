@@ -1,34 +1,37 @@
 import * as T from 'three';
+import { landmarkFinishes, landmarkKinds, landmarkPaint } from './prism-landmarks.js';
 
 const finishes = {
   floor: 0x818e98,
   wall: 0x344e52,
   deck: 0x9eaea8,
   stair: 0xc6cfc6,
-  pier: 0x277457,
-  roof: 0x617571,
-  case: 0xb4a58e,
-  cargo: 0xac9d88,
+  ...landmarkFinishes,
 };
 
 const workshop = `
   varying vec3 worldPt, localPt, span;
-  varying float finishKind;
+  flat varying float finishKind;
   float bevelRect(vec2 p, vec2 b, float r) {
+    r=min(r,min(b.x,b.y));
     vec2 q=abs(p)-b+r;
     return length(max(q,0.))+min(max(q.x,q.y),0.)-r;
   }
   float inside(float d){return 1.-smoothstep(-max(.003,fwidth(d)),max(.003,fwidth(d)),d);}
   float linework(float d,float w){return inside(abs(d)-w);}
+  ${landmarkPaint}
 `;
 
 const paint = bounds => `
   vec3 p=worldPt;
-  vec2 q=abs(localPt.x)>.499?localPt.zy*span.zy:localPt.xy*span.xy;
-  vec2 halfSize=abs(localPt.x)>.499?span.zy*.5:span.xy*.5;
   bool cap=abs(localPt.y)>.499;
+  bool side=abs(localPt.x)>.499;
+  vec2 q=cap?localPt.xz*span.xz:side?localPt.zy*span.zy:localPt.xy*span.xy;
+  vec2 halfSize=(cap?span.xz:side?span.zy:span.xy)*.5;
   vec3 base=diffuseColor.rgb;
-  if(p.y<.004 && cap){
+  if(finishKind>0.){
+    base=landmark(base,q,halfSize,cap,finishKind);
+  } else if(p.y<.004 && cap){
     vec2 uv=p.xz/vec2(2.5,3.2);uv.x+=mod(floor(uv.y),2.)*.5;
     vec2 edge=(.5-abs(fract(uv)-.5))*vec2(2.5,3.2);
     float groove=min(edge.x,edge.y);
@@ -69,60 +72,47 @@ const paint = bounds => `
     base=mix(base,vec3(.050,.063,.058)*(1.+.58*step(.45,fract(uv.x*3.2))),inside(sill));
     base*=1.-.34*inside(abs(p.y-.83)-.035);
     if(annex && window<0.) discard;
-  } else if(min(span.x,span.z)<.51 && max(span.x,span.z)<4. && span.y<=2.01){
-    float rim=abs(abs(cap?(span.x<span.z?localPt.z*span.z:localPt.x*span.x):q.x)-1.53);
-    base*=cap?1.:.57;
-    base+=vec3(.064,.22,.063)*exp(-rim*3.5);
-    if(cap)base+=vec3(.27,.50,.078)*inside(rim-.046);
-  } else if(!cap && (finishKind==1. || finishKind==2.)){
-    vec2 inset=max(halfSize-vec2(.12,.11),vec2(.05));
-    float face=bevelRect(q,inset,min(.15,.26*inset.y));
-    float foot=smoothstep(-halfSize.y+.1,-halfSize.y+.18,q.y);
-    base*=mix(.30,.69+.31*inside(face),foot);
-    if(finishKind==1.){
-      float grip=bevelRect(q-vec2(0.,inset.y*.53),vec2(min(.39,inset.x*.47),.072),.043);
-      base=mix(base,vec3(.034,.043,.044),inside(grip));
-      float clasp=bevelRect(vec2(abs(q.x)-inset.x*.8,q.y+inset.y*.48),vec2(.063,.12),.018);
-      base=mix(base,vec3(.22,.21,.16),inside(clasp));
-    }else{
-      float seam=abs(mod(q.x+.94,1.88)-.94);
-      base*=1.-.34*inside(seam-.019);
+  } else if(finishKind==-1. || finishKind==-2.){
+    bool alongX=span.x<span.z;
+    float transverse=cap?(alongX?q.y:q.x):q.x;
+    float edge=max(span.x,span.z)*.5-abs(transverse);
+    base*=cap?1.:.64;
+    if(cap && finishKind==-1.){
+      base+=vec3(.051,.14,.054)*exp(-abs(edge-.30)*5.);
+      base=mix(base,vec3(.29,.50,.12),linework(edge-.27,.029));
     }
-  } else if(!cap && span.y>.42){
-    vec2 inner=max(halfSize-vec2(.095,.09),vec2(.06));
-    float panel=bevelRect(q,inner,min(.23,inner.y*.38));
-    base*=.67+.32*inside(panel);
-    base*=1.-.64*linework(panel+.052,.025);
-    base+=vec3(.064,.075,.065)*linework(panel+.095,.020);
-    float aperture=bevelRect(q,inner*vec2(.74,.58),min(inner.y*.26,.28));
-    vec3 glazed=mix(vec3(.019,.046,.032),vec3(.061,.156,.092),smoothstep(-.6,.4,q.y));
-    glazed+=vec3(.038,.089,.043)*exp(-abs(q.y+.18*q.x)*6.);
-    base=mix(base,glazed,.48*inside(aperture));
-    base+=vec3(.12,.145,.116)*linework(aperture-.042,.026);
-    float latch=bevelRect(abs(q)-inner*vec2(.83,.74),vec2(.067,.035),.012);
-    base+=vec3(.20,.19,.14)*inside(latch);
-  } else if(cap && abs(p.y-2.)<.015 && max(abs(p.x),abs(p.z))<5.01){
+    if(cap){
+      float downhill=alongX?sign(p.x):sign(p.z);
+      float stepFront=(alongX?q.x:q.y)*downhill;
+      float tread=linework(stepFront-.183,.032)*inside(.12-edge);
+      vec3 nosing=finishKind==-2.?vec3(.35,.225,.143):vec3(.36,.43,.40);
+      base=mix(base,nosing,tread);
+    }
+  } else if(finishKind==-3. && cap){
     float r=length(p.xz);
     base=mix(base,vec3(.042,.099,.067),inside(r-3.08));
     base+=vec3(.13,.15,.124)*linework(r-2.83,.055);
     base+=vec3(.31,.57,.095)*linework(r-2.52,.036);
     base+=vec3(.053,.162,.041)*exp(-abs(r-2.52)*2.);
     base*=1.-.46*inside(min(abs(p.x),abs(p.z))-.04);
+  } else if(finishKind==-3.){
+    base*=.66+.22*smoothstep(-halfSize.y,halfSize.y,q.y);
+    base=mix(base,vec3(.38,.42,.40),linework(q.y-halfSize.y*.78,.035));
   }
   diffuseColor.rgb=base;
 `;
 
 export function vaultSurfaces(root, arena, bounds) {
   const geometry = new T.BoxGeometry();
-  const kinds = { case: 1, cargo: 1, deck: 2 };
-  geometry.setAttribute('kind', new T.InstancedBufferAttribute(
-    Float32Array.from(arena.boxes, ({ mat }) => kinds[mat] ?? 0), 1,
-  ));
+  const bench = arena.boxes.find(({ mat }) => mat === 'eastBench');
+  const stairKind = ({ x, w }) => bench && Math.abs(x - bench.x) < (w + bench.w) / 2 ? -2 : -1;
+  const kind = box => box.mat === 'stair' ? stairKind(box) : box.mat === 'deck' ? -3 : landmarkKinds[box.mat] ?? 0;
+  geometry.setAttribute('kind', new T.InstancedBufferAttribute(Float32Array.from(arena.boxes, kind), 1));
   const material = new T.MeshLambertMaterial();
   material.name = 'Prism vault surfaces';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float kind; varying float finishKind; varying vec3 worldPt,localPt,span;')
+      .replace('#include <common>', '#include <common>\nattribute float kind; flat varying float finishKind; varying vec3 worldPt,localPt,span;')
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
@@ -136,12 +126,13 @@ export function vaultSurfaces(root, arena, bounds) {
   const mesh = new T.InstancedMesh(geometry, material, arena.boxes.length);
   mesh.userData.arenaContact = true;
   const t = new T.Object3D();
-  arena.boxes.forEach(({ x, y, z, w, h, d, mat }, i) => {
+  arena.boxes.forEach((box, i) => {
+    const { x, y, z, w, h, d, mat } = box;
     t.position.set(x, y, z);
     t.scale.set(w, h, d);
     t.updateMatrix();
     mesh.setMatrixAt(i, t.matrix);
-    mesh.setColorAt(i, new T.Color(finishes[mat]));
+    mesh.setColorAt(i, new T.Color(kind(box) === -2 ? 0xb99d81 : finishes[mat]));
   });
   root.add(mesh);
 }
