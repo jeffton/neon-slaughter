@@ -23,18 +23,20 @@ def uniform(rgb, coords, style):
     def paint(mask, color, wear=0.18):
         skin[mask] = np.asarray(color) + (neutral[mask] - 125)[:, None] * wear
 
-    seam = [40, 44, 39] if marshal else [51, 27, 51]
-    cloth = [137, 132, 70] if marshal else [162, 62, 98]
-    pants = [71, 80, 66] if marshal else [112, 47, 83]
-    trim = [205, 210, 158] if marshal else [245, 185, 154]
-    inset = [108, 112, 72] if marshal else [118, 47, 85]
+    seam = [40, 44, 39] if marshal else [55, 34, 51]
+    cloth = [135, 129, 76] if marshal else [215, 192, 159]
+    pants = [68, 79, 64] if marshal else [108, 42, 69]
+    trim = [215, 217, 169] if marshal else [242, 213, 165]
+    inset = [100, 108, 72] if marshal else [151, 65, 87]
     arm_center = 1.447 if marshal else 1.385
     shirt_top = (1.554 if marshal else 1.465) + 0.60 * ax
-    jacket = (y > 1.008) & (y < np.minimum(arm_center + 0.15, shirt_top)) & (ax < 0.74 if marshal else ax < 0.65)
+    hem = 0.955 + 0.36 * np.maximum(0, 0.10 - ax) if marshal else 1.096 - 0.18 * x
+    jacket = (y > hem) & (y < np.minimum(arm_center + 0.15, shirt_top)) & (ax < 0.74 if marshal else ax < 0.65)
     arm = jacket & (ax > (0.22 if marshal else 0.192))
-    paint(y < 1.008, pants)
-    paint((y < 1.008) & (ax > (0.144 if marshal else 0.137)), inset)
-    paint((y < 1.008) & (ax > 0.14) & (abs(z + 0.04) < 0.005), trim)
+    paint(y < hem, pants)
+    paint((y < hem) & (ax > (0.144 if marshal else 0.137)), inset)
+    paint((y < hem) & (ax > 0.14) & (abs(z + 0.04) < 0.005), inset)
+    paint(jacket & (y < hem + 0.039), seam)
     paint(jacket, cloth)
     yoke = (1.375 if marshal else 1.280) + x * (0.24 if marshal else -0.43)
     paint(jacket & (y > yoke) & ~arm, inset)
@@ -50,16 +52,25 @@ def uniform(rgb, coords, style):
     pocket = front & jacket & (x > (0.050 if marshal else -0.135)) & (x < (0.142 if marshal else -0.045))
     paint(pocket & (y > 1.17) & (y < 1.28), inset)
     paint(pocket & (abs(y - 1.28 - (ax - 0.09) * 0.4) < 0.014), trim)
-    paint(jacket & ~front & (ax < 0.05) & (abs(y - 1.25) < 0.020), seam)
-    paint(jacket & ~front & (ax < 0.038) & (abs(y - 1.25 - x * 0.36) < 0.009), trim)
-    paint((y > 0.98) & (y < 1.045) & (ax < 0.205), seam)
-    paint((y > 0.99) & (y < 1.033) & (opening < 0.026) & front, trim)
+    if marshal:
+        tab = (ax > 0.099) & (ax < 0.207) & (y > 0.960) & (y < 1.102)
+        paint(tab, inset)
+        paint(tab & (y > 1.076), seam)
+        paint(tab & (abs(y - 1.080) < 0.004), trim)
+        tape = jacket & ~front & (y > 1.292) & (y < 1.327) & (ax < 0.189)
+        paint(tape, trim)
+    else:
+        panel = jacket & ~front & (ax < 0.141) & (abs(y - 1.263 + 0.25 * x) < 0.065)
+        paint(panel, inset)
+        paint(panel & (abs(y - 1.256 + 0.25 * x) < 0.009) & (ax < 0.079), trim)
+        paint((y > hem - 0.033) & (y < hem) & (opening < 0.026) & front, trim)
     paint((y > 0.42) & (y < 0.62) & front & (abs(ax - 0.106) < 0.072), inset)
-    paint((y > 0.22) & (y < 0.245), inset)
-    paint(y < (0.24 if marshal else 0.15), seam)
-    paint((y < 0.11) & (z > 0.044), [59, 64, 54] if marshal else [74, 55, 77])
-    paint(y < 0.009, [29, 34, 31] if marshal else [36, 29, 40])
-    paint((abs(y - 0.028) < 0.007) & (z > 0.016), [99, 104, 77] if marshal else [128, 97, 117])
+    boot = 0.22 if marshal else 0.31
+    paint(y < boot, seam)
+    paint((y < boot + 0.011) & (y > boot - 0.033), inset if marshal else cloth)
+    paint((y < 0.11) & (z > 0.035), [46, 51, 47] if marshal else [60, 43, 61])
+    paint(y < 0.012, [36, 41, 37] if marshal else [43, 32, 45])
+    paint((y > 0.012) & (y < 0.021), [81, 81, 68] if marshal else [104, 80, 96])
     paint((ax > (0.775 if marshal else 0.694)) & (y > 1.20), seam)
     return skin
 
@@ -82,18 +93,27 @@ def deform(points, style, body):
         sleeve = upper + 0.29 * np.exp(-((ax - 0.675) / 0.098) ** 2)
         q[:, 1] += (y - 1.449) * sleeve * 0.08
         q[:, 2] += (z + 0.012) * sleeve * 0.12
-        coat = np.exp(-((y - 1.21) / 0.18) ** 4) * np.exp(-(ax / 0.23) ** 6)
-        q[:, 2] += np.tanh(z * 25) * 0.010 * coat
+        coat = np.exp(-((y - 1.12) / 0.15) ** 4) * np.exp(-(ax / 0.21) ** 6)
+        q[:, 2] += np.tanh(z * 25) * 0.015 * coat
+        hip = np.exp(-((y - 1.018) / 0.074) ** 4 - ((ax - 0.173) / 0.085) ** 4)
+        q[:, 0] += np.sign(x) * 0.035 * hip
+        q[:, 2] += np.tanh(z * 25) * 0.020 * hip
         trouser = np.exp(-((y - 0.69) / 0.36) ** 4) * np.clip((ax - 0.008) / 0.035, 0, 1)
         q[:, 0] += (x - np.sign(x) * 0.10) * trouser * 0.42
         q[:, 2] += (z + 0.025) * trouser * 0.20
     else:
-        sleeve = np.exp(-((ax - 0.33) / 0.123) ** 4)
-        q[:, 1] += (y - 1.362) * sleeve * 0.41
-        q[:, 2] += (z + 0.019) * sleeve * 0.32
-        jogger = np.exp(-((y - 0.67) / 0.29) ** 4) * np.clip((ax - 0.013) / 0.035, 0, 1)
-        q[:, 0] += (x - np.sign(x) * 0.101) * jogger * 0.35
-        q[:, 2] += (z + 0.012) * jogger * 0.19
+        sleeve = np.exp(-((ax - 0.39) / 0.16) ** 4)
+        q[:, 1] += (y - 1.362) * sleeve * 0.46
+        q[:, 2] += (z + 0.019) * sleeve * 0.35
+        blouson = np.exp(-((y - 1.19) / 0.105) ** 4 - (ax / 0.166) ** 8)
+        q[:, 0] += x * 0.145 * blouson
+        q[:, 2] += np.tanh(z * 27) * 0.023 * blouson
+        jogger = np.exp(-((y - 0.63) / 0.27) ** 4) * np.clip((ax - 0.013) / 0.035, 0, 1)
+        q[:, 0] += (x - np.sign(x) * 0.101) * jogger * 0.22
+        q[:, 2] += (z + 0.012) * jogger * 0.14
+        cuff = np.exp(-((y - 0.278) / 0.082) ** 4)
+        q[:, 0] += (x - np.sign(x) * 0.106) * cuff * 0.25
+        q[:, 2] += (z + 0.014) * cuff * 0.22
     shape_boot(points, q, 0.128 if marshal else 0.119)
     q[:, 1] = np.maximum(-0.003, q[:, 1])
     return q
@@ -102,11 +122,11 @@ def deform(points, style, body):
 def shape_boot(points, output, center):
     x, y, z = points.T
     inside = abs(x) - center
-    toe = np.clip((0.08 - y) / 0.05, 0, 1) * np.clip((z - 0.064) / 0.047, 0, 1)
-    round_edge = 0.147 - 3.5 * inside ** 2
-    output[:, 0] += np.sign(x) * inside * 0.16 * toe
-    output[:, 2] += (round_edge - z) * 0.65 * toe
-    output[:, 1] += 0.025 * toe * np.clip(y / 0.02, 0, 1)
+    toe = np.clip((0.078 - y) / 0.04, 0, 1) * np.clip((z - 0.05) / 0.04, 0, 1)
+    round_edge = 0.153 - 5.5 * inside ** 2
+    output[:, 0] += np.sign(x) * inside * 0.25 * toe
+    output[:, 2] += (round_edge - z) * 0.88 * toe
+    output[:, 1] += 0.028 * toe * np.clip(y / 0.014, 0, 1)
 
 
 def fit_clothes(points, normals, style, body):

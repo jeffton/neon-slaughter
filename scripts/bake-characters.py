@@ -287,11 +287,14 @@ def bake_human(base, output, style):
             index = attributes['POSITION']
             fit_clothes(worker.attribute(index), worker.attribute(attributes['NORMAL']), style, i == 2)
             update_bounds(worker, index)
+    hair_index = hair.doc['meshes'][0]['primitives'][0]['attributes']['POSITION']
+    vertices = hair.attribute(hair_index)
     if style == 'marshal':
-        index = hair.doc['meshes'][0]['primitives'][0]['attributes']['POSITION']
-        vertices = hair.attribute(index)
         vertices[:] += (vertices - [0.0, 1.698, -0.017]) * 0.035
-        update_bounds(hair, index)
+    node = hair.doc['nodes'][0]
+    if 'scale' in node:
+        vertices[:] *= node.pop('scale')
+    update_bounds(hair, hair_index)
     dye = lambda rgb: dye_hair(rgb, style)
     worker.pack(output / f'{style}.glb', dict([fabric, worker.paint(0, dye, 512)]))
     hair.pack(output / f'{style}-hair.glb', dict([hair.paint(0, dye, 512)]))
