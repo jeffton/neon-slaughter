@@ -179,6 +179,47 @@ test('a singleton borrows one dead player when every other room is full', () => 
   verify(matches);
 });
 
+test('a departure sweep repairs the singleton after all vacancies are known', () => {
+  const matches = fixture();
+  joinRange(matches, 1, 24);
+  const [small, vacant, full] = matches.rooms;
+  const [departing, survivor, ...others] = entries(small);
+  matches.leaveMany(others);
+  const extraDepartures = entries(vacant).slice(0, 2);
+  const dead = entries(full).at(-1);
+  kill(matches, dead);
+  const before = new Map([...matches.byPlayer].map(([id]) => [id, occupant(matches, id).membership]));
+  const fullLife = full.life;
+
+  matches.leaveMany([departing, ...extraDepartures]);
+
+  assert.deepEqual(sizes(matches), [7, 8]);
+  assert.equal(matches.byPlayer.get(survivor), vacant);
+  assert.deepEqual([...matches.byPlayer.keys()].filter(id => occupant(matches, id).membership !== before.get(id)), [survivor]);
+  assert.equal(full.life, fullLife);
+  assert.ok(occupant(matches, dead).respawnAt);
+  verify(matches);
+});
+
+test('one sweep leaves a single survivor in place and starts only their solo bots', () => {
+  const matches = fixture();
+  joinRange(matches, 1, 9);
+  const survivor = 'p9';
+  const room = matches.byPlayer.get(survivor);
+  const membership = occupant(matches, survivor).membership;
+  const other = [...matches.rooms].find(candidate => candidate !== room);
+  const otherLife = other.life;
+  const roomLife = room.life;
+
+  matches.leaveMany([...entries(room).filter(id => id !== survivor), ...entries(other)]);
+
+  assert.equal(matches.byPlayer.get(survivor), room);
+  assert.equal(occupant(matches, survivor).membership, membership);
+  assert.equal(room.life, roomLife + room.botCount);
+  assert.equal(other.life, otherLife);
+  verify(matches);
+});
+
 test('a death that rotates only the donor still qualifies for migration', () => {
   const matches = fixture();
   joinRange(matches, 1, 9);
@@ -207,7 +248,8 @@ test('randomized churn keeps every human assigned exactly once and converges aft
     const ids = [...matches.byPlayer.keys()];
     const decision = next(8);
     if (decision < 4 || !ids.length) matches.join(`round-${i}`, `Fighter ${i}`);
-    else if (decision < 7) matches.leave(ids[next(ids.length)]);
+    else if (decision < 6) matches.leave(ids[next(ids.length)]);
+    else if (decision === 6) matches.leaveMany([ids[next(ids.length)], ids[next(ids.length)]]);
     else kill(matches, ids[next(ids.length)]);
     if (next(3) === 0) matches.step();
     verify(matches);

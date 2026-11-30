@@ -94,12 +94,23 @@ export class Matches {
   }
 
   leave(id) {
-    const room = this.byPlayer.get(id);
-    if (!room) return;
-    this.remove(room, id);
-    this.lastMove.delete(id);
-    if (this.byPlayer.size === 1) this.syncSolo(true);
-    else if (size(room) === 1) this.repairSingleton(room);
+    this.leaveMany([id]);
+  }
+
+  leaveMany(ids) {
+    for (const id of ids) {
+      const room = this.byPlayer.get(id);
+      if (!room) continue;
+      this.remove(room, id);
+      this.lastMove.delete(id);
+    }
+    if (this.byPlayer.size === 1) {
+      this.syncSolo(true);
+      return;
+    }
+    for (const room of this.rooms) {
+      if (size(room) === 1) this.repairSingleton(room);
+    }
   }
 
   repairSingleton(room) {
