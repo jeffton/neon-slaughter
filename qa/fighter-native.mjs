@@ -149,7 +149,7 @@ async function withPair(mobile, look, label, cameraPose, run, botFixture = false
     if (!mobile && !botFixture) await actor.page.waitForFunction(() => Boolean(document.pointerLockElement));
     await until('viewer sees the remote actor', () => viewer.player(actor.id) && (botFixture || actor.player().ack > 2));
     await run({ viewer, actor, game, mobile, label, trigger: botFixture ? () => { jumpBot = true; } : undefined }, result);
-    assert.deepEqual([...viewer.errors, ...actor.errors], []);
+    assert.deepEqual(clients.flatMap(client => client.errors), []);
     for (const client of clients) assert.deepEqual(client.joins, [client.id], 'one socket for the full capture');
   } finally {
     await Promise.all(clients.map(client => client.context.close()));
