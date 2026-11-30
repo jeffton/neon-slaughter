@@ -2,12 +2,12 @@ import * as T from 'three';
 import { vaultSurfaces } from './prism-stone.js';
 import { observationLabs } from './prism-labs.js';
 
-const steel = 0x514e65,
-  rail = 0x968b9c,
-  iron = 0x363748,
-  ceramic = 0xb9a6b4;
-const violet = 0xc29aff,
-  aqua = 0xa4dbcf;
+const steel = 0x385749,
+  rail = 0x969c8b,
+  iron = 0x2a3534,
+  ceramic = 0xc5bfa5;
+const lime = 0xa5f46c,
+  emerald = 0x56d78a;
 
 function opticalBench({ piece, box, bar }, arena) {
   for (const { x, y, z, w, h, d, mat } of arena.boxes) {
@@ -40,13 +40,13 @@ function opticalBench({ piece, box, bar }, arena) {
           box(steel, side * 4.35, 2.01, end * 4.35, 0.94, 0.025, 0.94, 0, Math.PI / 4);
           piece('tube', ceramic, side * 4.35, 2.041, end * 4.35, 0.68, 0.04, 0.68);
           piece('tube', iron, side * 4.35, 2.066, end * 4.35, 0.53, 0.025, 0.53);
-          bar(violet, side * 4.35, 2.083, end * 4.35, 0.37, 0.014, 0.037, 0, side * end * 0.7);
+          bar(lime, side * 4.35, 2.083, end * 4.35, 0.37, 0.014, 0.037, 0, side * end * 0.7);
         }
     } else if (mat === 'pier' && w > 2 && d > 2) {
       for (const side of [-1, 1]) {
         piece('tube', rail, x, y, z + side * (d / 2 + 0.026), 1.35, 0.045, 1.35, Math.PI / 2);
         piece('tube', iron, x, y, z + side * (d / 2 + 0.056), 1.18, 0.033, 1.18, Math.PI / 2);
-        piece('tube', 0x736b91, x, y, z + side * (d / 2 + 0.073), 0.91, 0.022, 0.91, Math.PI / 2);
+        piece('tube', 0x537c5e, x, y, z + side * (d / 2 + 0.073), 0.91, 0.022, 0.91, Math.PI / 2);
         for (let i = 0; i < 6; i++) {
           const a = (i * Math.PI) / 3,
             rx = x + 0.32 * Math.cos(a),
@@ -55,12 +55,12 @@ function opticalBench({ piece, box, bar }, arena) {
         }
       }
       piece('tube', iron, x, top + 0.023, z, 2.17, 0.045, 2.17);
-      piece('tube', 0x447b7d, x, top + 0.053, z, 1.91, 0.034, 1.91);
+      piece('tube', 0x355c45, x, top + 0.053, z, 1.91, 0.034, 1.91);
       for (let j = 0; j < 5; j++) {
         const a = j * 2.4;
         piece(
           'shard',
-          j % 2 ? 0x8bbeb7 : 0xa391c0,
+          j % 2 ? 0x90ab7d : 0xb6bc88,
           x + 0.52 * Math.cos(a),
           top + 0.13,
           z + 0.52 * Math.sin(a),
@@ -90,7 +90,7 @@ function gallery({ box, bar, piece }) {
         block(rail, u, 1.57, 0.073, 7.05, 0.068, 0.06);
         block(steel, u, 7.74, 0.2, 7.68, 0.43, 0.4);
         block(iron, u, 7.54, 0.28, 6.86, 0.13, 0.46);
-        block(u % 16 === 0 ? violet : aqua, u, 7.49, 0.45, 4.45, 0.084, 0.11, true);
+        block(u % 16 === 0 ? lime : emerald, u, 7.49, 0.45, 4.45, 0.084, 0.11, true);
         for (const e of [-1, 1]) {
           block(iron, u + e * 3.64, 4.78, 0.031, 0.37, 5.56, 0.062);
           block(rail, u + e * 3.64, 4.72, 0.071, 0.098, 5.14, 0.073);
@@ -104,7 +104,7 @@ function gallery({ box, bar, piece }) {
       for (const h of [8.39, 8.12]) {
         piece(
           'tube',
-          h > 8.2 ? 0x817383 : 0x506674,
+          h > 8.2 ? 0x868477 : 0x51655e,
           isEnd ? 0 : s * (bound - 0.28),
           h,
           isEnd ? s * (bound - 0.28) : 0,
@@ -168,7 +168,7 @@ function lensHouse({ box, piece }) {
       [4.3, 8.13, 0.33, rail],
       [4.3, 8.81, 0.48, iron],
       [2.02, 7.68, 0.28, steel],
-      [1.89, 7.55, 0.085, violet],
+      [1.89, 7.55, 0.085, lime],
     ]) {
       rod(point(r, y, a), point(r, y, b), w, w, col);
     }
@@ -176,17 +176,17 @@ function lensHouse({ box, piece }) {
     rod(p(1.94, 7.68), p(1.06, 6.75), 0.16, 0.22, ceramic);
     box(steel, ...p(limit, 8.85), 1.38, 1.41, 1.38, 0, -a);
   }
-  piece('shard', 0x7765b6, 0, 7.05, 0, 2.24, 3.14, 2.24, 0, 0.25, 0.09);
-  piece('shard', 0xe7c1ff, -0.28, 7.18, 0.24, 1.38, 2.62, 1.34, 0.16, 0.4, -0.1, true);
+  piece('shard', 0x3da763, 0, 7.05, 0, 2.24, 3.14, 2.24, 0, 0.25, 0.09);
+  piece('shard', 0xfff1b2, -0.28, 7.18, 0.24, 1.38, 2.62, 1.34, 0.16, 0.4, -0.1, true);
   piece('tube', iron, 0, 8.8, 0, 1.65, 0.32, 1.65);
 }
 
 export function prismWorks(kit, arena, root) {
-  root.background = new T.Color(0x232137);
-  root.fog = new T.FogExp2(0x393646, 0.011);
-  root.add(new T.HemisphereLight(0xe6dafa, 0xa39aaa, 1.24));
-  const key = new T.DirectionalLight(0xf3dbff, 1.36),
-    rim = new T.DirectionalLight(0xaedee6, 0.75);
+  root.background = new T.Color(0x172821);
+  root.fog = new T.FogExp2(0x34463e, 0.011);
+  root.add(new T.HemisphereLight(0xedf1dd, 0x93958f, 1.24));
+  const key = new T.DirectionalLight(0xfff0ce, 1.36),
+    rim = new T.DirectionalLight(0xa0d5a6, 0.75);
   key.position.set(-9, 16, 7);
   rim.position.set(14, 10, -12);
   root.add(key, rim);
