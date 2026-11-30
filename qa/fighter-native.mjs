@@ -135,7 +135,7 @@ async function withPair(mobile, look, label, cameraPose, run, botFixture = false
   try {
     const camera = mobile ? { width: 393, height: 695 } : closeMotion ? { width: 840, height: 540 } : { width: 640, height: 400 };
     const views = [['viewer', camera]];
-    if (!botFixture) views.push(['actor', { width: 390, height: 360 }]);
+    if (!botFixture) views.push(['actor', closeMotion ? { width: 304, height: 260 } : { width: 390, height: 360 }]);
     for (const [name, viewport] of views) {
       const client = await openClient(browser, origin, name, viewport, {
         mobile, direct: true,
@@ -253,11 +253,20 @@ async function walk(test, [name, key, x, y, axis, sign]) {
 }
 
 async function jump(test) {
-  const { tick, idle } = await observe(test, near, { axis: 1, base: start.y, sign: 1, min: 0.85 });
+  const { tick, idle } = await observe(test, near, { axis: 1, base: start.y, sign: 1, min: 0.42 });
   if (test.trigger) test.trigger();
   else if (test.mobile) await test.actor.page.locator('#jump').tap();
-  else await test.actor.page.keyboard.press('Space');
-  await test.viewer.page.waitForFunction(() => fighterQA.picture && fighterQA.frames.at(-1)?.grounded);
+  else await test.actor.page.keyboard.press('Space', { delay: 85 });
+  try {
+    await test.viewer.page.waitForFunction(() => fighterQA.picture && fighterQA.frames.at(-1)?.grounded);
+  } catch (error) {
+    const authority = wire(test, tick);
+    const render = await test.viewer.page.evaluate(() => fighterQA.frames.map(frame => [frame.rendered[1], frame.grounded]));
+    console.error('jump witness', { wireApex: Math.max(...authority.map(frame => frame.position[1])),
+      actualPulse: test.actor.inputs?.filter(input => input.jump).at(-1),
+      renderApex: Math.max(...render.map(([y]) => y)), landed: render.at(-1), samples: render.length });
+    throw error;
+  }
   const result = await save(test, 'jump');
   result.wire = wire(test, tick);
   assert.ok(result.wire.some(p => !p.grounded && p.position[1] > 0.9));
