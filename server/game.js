@@ -87,8 +87,8 @@ function freshSpawnPoints(arena, count) {
   }
   return selected;
 }
-const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, life, ack, ackTick, vy, grounded, respawnAt }) =>
-  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, life, ack, ackTick, vy, grounded, respawnAt });
+const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, name, membership, life, ack, ackTick, vy, grounded, respawnAt }) =>
+  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, name, membership, life, ack, ackTick, vy, grounded, respawnAt });
 
 export class Game {
   constructor({ bots = 2, arena, random = Math.random } = {}) {
@@ -99,6 +99,7 @@ export class Game {
     this.arenaStartedAt = null;
     this.rotationPending = false;
     this.botCount = bots;
+    this.botsEnabled = true;
     this.tick = 0;
     this.players = new Map();
     this.inputs = new Map();
@@ -144,10 +145,10 @@ export class Game {
     return this.snapshot();
   }
 
-  join(id) {
+  join(id, profile) {
     if (this.players.has(id)) return;
     if (!this.inputs.size) this.startArena(this.pickArena(this.arenas));
-    this.add(id, false);
+    this.add(id, false, profile);
     this.syncBots();
   }
 
@@ -170,8 +171,12 @@ export class Game {
     return look;
   }
 
-  add(id, bot) {
-    const p = { id, kills: 0, deaths: 0, ack: 0, bot, look: bot ? undefined : this.chooseLook() };
+  add(id, bot, profile = {}) {
+    const p = {
+      id, bot, ack: 0, kills: profile.kills ?? 0, deaths: profile.deaths ?? 0,
+      name: bot ? `Loader ${Number(id.slice(4)) + 1}` : profile.name,
+      look: bot ? undefined : profile.look ?? this.chooseLook(),
+    };
     this.spawn(p);
     this.players.set(id, p);
     if (!bot) this.inputs.set(id, { current: neutral(p.yaw), pending: null, lastTick: -Infinity, rewindTicks: 0 });
@@ -185,7 +190,7 @@ export class Game {
   }
 
   syncBots() {
-    const count = this.inputs.size === 1 ? this.botCount : 0;
+    const count = this.botsEnabled && this.inputs.size === 1 ? this.botCount : 0;
     for (let i = 0; i < this.botCount; i++) {
       const id = `bot:${i}`;
       if (i < count && !this.players.has(id)) {

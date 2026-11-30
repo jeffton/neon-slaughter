@@ -39,8 +39,9 @@ export function interpolateRemote(from, to, alpha) {
   };
 }
 
-export function createNetwork({ url, onState, onStatus } = {}) {
-  const endpoint = url ?? new URL('/socket', location.href.replace(/^http/, 'ws'));
+export function createNetwork({ url, name, onState, onStatus } = {}) {
+  const endpoint = url ? new URL(url) : new URL('/socket', location.href.replace(/^http/, 'ws'));
+  if (name) endpoint.searchParams.set('name', name);
   const visibility = globalThis.document;
   let hiddenAt = visibility?.hidden ? Date.now() : undefined;
   let resumePingAfter;
@@ -95,11 +96,13 @@ export function createNetwork({ url, onState, onStatus } = {}) {
   }
 
   function receiveState(state, now) {
-    if (latest && (state.arenaEpoch < latest.arenaEpoch || state.tick <= latest.tick)) return;
     const local = state.players.find((player) => player.id === id);
     if (!local) return;
     const first = !latest;
-    const switched = !first && state.arenaEpoch !== latest.arenaEpoch;
+    const migrated = !first && local.membership !== predicted.membership;
+    if (migrated && local.membership < predicted.membership) return;
+    if (!first && !migrated && (state.arenaEpoch < latest.arenaEpoch || state.tick <= latest.tick)) return;
+    const switched = !first && (migrated || state.arenaEpoch !== latest.arenaEpoch);
     if (first || switched) {
       arena = arenaById(state.arenaId);
       frames = [];
@@ -297,6 +300,7 @@ export function createNetwork({ url, onState, onStatus } = {}) {
         nextInputAt = Math.max(nextInputAt + INPUT_MS, now + INPUT_MS / 2);
         socket.send(JSON.stringify({
           ...step, t: 'input', seq: ++seq, life: predicted.life, arenaEpoch: latest.arenaEpoch,
+          roomId: latest.roomId, membership: predicted.membership,
           jump: jumpPulse, fire, firePressed: firePulse,
         }));
         jumpPulse = false;

@@ -10,6 +10,7 @@ import {
 } from "./rigs.js";
 import { createArenaViews } from "./arena-scene.js";
 import { createNetwork } from "./network.js";
+import { initNameField, initScoreboard, renderScoreboard } from "./names.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
@@ -87,6 +88,8 @@ const overlay = document.querySelector("#overlay");
 const startButton = document.querySelector("#start");
 const notice = document.querySelector("#notice");
 const crosshair = document.querySelector("#crosshair");
+const playerName = initNameField();
+initScoreboard();
 const killsLabel = document.querySelector("#kills");
 const deathsLabel = document.querySelector("#deaths");
 function showRecord(kills, deaths) {
@@ -117,6 +120,7 @@ function clearPresentation() {
   remoteShots.clear();
 }
 function clearRecord() {
+  renderScoreboard([], null);
   document.querySelector("#health").textContent = "—";
   showRecord("—", "—");
 }
@@ -137,11 +141,14 @@ function beginPlay() {
   audio.start();
   if (!net)
     net = createNetwork({
+      name: playerName(),
       onState(state, { first, switched }) {
         const me = state.players.find((p) => p.id === net.id);
+        renderScoreboard(state.players, net.id);
         if (first || switched) {
           if (switched) {
             clearPresentation();
+            audio.clearPendingShot();
             input.clearForRespawn();
             acc = 0;
           }
@@ -154,7 +161,7 @@ function beginPlay() {
         }
         const playing =
           !document.hidden && overlay.classList.contains("hidden");
-        combatEvents.observe(state, playing && !first);
+        combatEvents.observe(state, playing && !first && !switched);
         corpses.observe(state.players, net.id, playing, performance.now() / 1000);
         if (me) {
           const { died, spawned } = deathBlink.observe(me, playing);
