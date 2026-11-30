@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { vaultSurfaces } from './prism-stone.js';
+import { observationLabs } from './prism-labs.js';
 
 const steel = 0x514e65,
   rail = 0x968b9c,
@@ -193,5 +194,6 @@ export function prismWorks(kit, arena, root) {
   opticalBench(kit, arena);
   gallery(kit);
   lensHouse(kit);
+  observationLabs(kit, root);
   return { x: -5.4, y: 3.4, z: 13.8, yaw: -0.38, pitch: 0.17 };
 }
