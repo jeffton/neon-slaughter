@@ -47,7 +47,11 @@ async function origin() {
   app.server.prependListener('upgrade', (_request, socket) => { incoming = socket; });
   const join = app.matches.join.bind(app.matches);
   app.matches.join = (id, name) => {
+    const incumbents = [...game.inputs.keys()].map(player => [player, game.players.get(player).life]);
     const room = join(id, name);
+    for (const [player, life] of incumbents) {
+      assert.equal(room.players.get(player).life, life, 'peer admission preserves the existing life');
+    }
     sockets.set(id, incoming);
     return room;
   };
@@ -171,6 +175,7 @@ async function ordinaryKill(a, b, lane) {
   await positionFight(a, b, lane);
   const [kills] = score(a.player());
   const [, deaths] = score(b.player());
+  await aimAtLane(b, lane.x, lane.z);
   const release = await holdStick(b, lane.x, lane.z);
   const inputStart = b.inputs.length;
   const snapshotStart = b.snapshots.length;
@@ -242,11 +247,9 @@ async function run() {
   assert.equal(a.last.arenaEpoch, 1);
   summary.initialSolo = { ...await solo(a), startedAt };
   if (!gameplayOnly) await pic(a, 'dispatch-solo');
-  const firstLife = a.player().life;
   await b.go();
   await peers(a, b);
   assert.equal(game.arenaStartedAt, startedAt);
-  assert.equal(a.player().life, firstLife);
   assert.equal(b.last.arenaEpoch, 1);
   const visited = new Set();
   while (!visited.has(a.last.arenaId)) {
