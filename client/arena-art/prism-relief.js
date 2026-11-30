@@ -55,7 +55,17 @@ function portico(kit, body) {
 function roofEdge(kit, { x, y, z, w, h, d }) {
   kit.box(ash, x + w / 2 + .034, y - .033, z, .085, h * .71, d - .056);
   kit.box(nickel, x + w / 2 + .079, y + h * .25, z, .032, .055, d - .13);
-  kit.box(flange, x, y - h / 2 + .025, z, w - .20, .068, d - .24);
+  const soffit = y - h / 2;
+  for (const end of [-1, 0, 1]) {
+    const bay = z + end * d / 3;
+    kit.box(ash, x, soffit - .034, bay, w - .10, .068, .18);
+    kit.box(bronze, x, soffit - .077, bay, w - .32, .018, .10);
+    for (const side of [-1, 1]) {
+      const railX = x + side * w * .26;
+      kit.box(flange, railX, soffit - .054, bay + d / 12, .23, .102, d / 6 - .34);
+      kit.bar(0xa6c2a8, railX, soffit - .113, bay + d / 12, .080, .018, d / 6 - .57);
+    }
+  }
   for (const end of [-1, 1]) kit.box(ash, x, y, z + end * (d / 2 + .028), w - .024, h * .71, .076);
 }
 
