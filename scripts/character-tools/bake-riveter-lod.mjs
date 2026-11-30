@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { MeshoptSimplifier as mesh } from 'meshoptimizer/simplifier';
+import { FIGHTERS } from '../../shared/fighters.js';
 
 const folder = process.argv[2] ?? 'client/character-art';
 const widths = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4 };
@@ -51,8 +52,9 @@ function surfaceAttributes(doc, bytes, primitive, skin) {
   return { data, stride, importance };
 }
 
-function simplify(doc, bytes, primitive, skin, ratio) {
-  const positions = new Float32Array(readAccessor(doc, bytes, primitive.attributes.POSITION));
+function simplify(doc, bytes, primitive, { skin, scale }, ratio) {
+  const positions = Float32Array.from(readAccessor(doc, bytes, primitive.attributes.POSITION),
+    value => value * (scale?.[0] ?? 1));
   const indices = new Uint32Array(readAccessor(doc, bytes, primitive.indices));
   const attrs = surfaceAttributes(doc, bytes, primitive, skin);
   const target = Math.round(indices.length / 3 * ratio) * 3;
@@ -88,8 +90,8 @@ async function bake(name, ratioFor) {
   let offset = original.length;
   for (const [i, part] of doc.meshes.entries()) {
     const [primitive] = part.primitives;
-    const { skin } = doc.nodes.find(node => node.mesh === i);
-    const result = simplify(doc, original, primitive, skin, ratioFor(i));
+    const node = doc.nodes.find(node => node.mesh === i);
+    const result = simplify(doc, original, primitive, node, ratioFor(i));
     part.extras = { ...part.extras, lodIndex: appendIndices(doc, segments, result.reduced, offset) };
     offset += segments.at(-2).length + segments.at(-1).length;
     console.log(`${name}:${part.name} ${result.original} → ${result.reduced.length / 3} triangles, error ${(result.error * 1e3).toFixed(1)} mm`);
@@ -111,5 +113,7 @@ async function bake(name, ratioFor) {
 }
 
 await mesh.ready;
-await bake('riveter', i => i === 2 ? 0.125 : 0.10);
-await bake('riveter-hair', () => 0.16);
+for (const fighter of FIGHTERS) {
+  await bake(fighter, i => i === 2 ? 0.125 : 0.10);
+  await bake(`${fighter}-hair`, () => 0.16);
+}

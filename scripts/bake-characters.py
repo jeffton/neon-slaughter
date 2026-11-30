@@ -8,6 +8,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
+from fighter_styles import FIGHTERS, dye_hair, fit_clothes, shape_boot, uniform
+
 
 class Model:
     def __init__(self, path):
@@ -148,8 +150,6 @@ def workwear(rgb, coords):
     chalk = [176, 155, 124]
     ochre = [191, 103, 49]
     skin = rgb * [1.09, 1.02, 0.97] + [8, 6, 4]
-    jaw = front & (y > 1.60) & (y < 1.643 + ax * 0.24) & (ax < 0.089)
-    skin[jaw] *= [0.75, 0.70, 0.69]
     cloth = skin.copy()
     neutral = rgb.mean(axis=2)
 
@@ -168,7 +168,7 @@ def workwear(rgb, coords):
     paint(pants & (y > 0.22) & (y < 0.253), seam)
     paint(y < 0.22, [55, 41, 44], 0.15)
     paint(y < 0.045, seam)
-    paint((y < 0.115) & (z > 0.071), [105, 74, 57], 0.15)
+    paint((y < 0.115) & (z > 0.071), [73, 53, 50], 0.15)
     for h in [0.124, 0.149, 0.174]:
         paint(shin & (abs(y - h) < 0.004) & front & (abs(ax - 0.114) < 0.027), chalk)
 
@@ -226,14 +226,13 @@ def reshape(worker):
     pants = (1 - ramp(y, 0.92, 1.04)) * ramp(abs(x), 0.006, 0.043)
     x += (x - sign * 0.11) * pants * (0.34 + 0.34 * (1 - ramp(y, 0.25, 0.62)))
     z += (z + 0.036) * pants * 0.19
-    toe = 1 - ramp(y, 0.048, 0.14)
-    z += 0.026 * toe * ramp(z, -0.06, 0.09)
+    shape_boot(vertices.copy(), vertices, 0.128)
     y[:] = np.maximum(-0.003, y)
     chest = ramp(y, 1.05, 1.15) * (1 - ramp(y, 1.37, 1.52)) * (1 - ramp(abs(x), 0.15, 0.27))
-    z += np.sign(z) * chest * 0.013
-    sleeve_x = ramp(abs(x), 0.22, 0.30) * (1 - ramp(abs(x), 0.382, 0.420))
-    y += (y - 1.453) * sleeve_x * 0.12
-    z += (z + 0.068) * sleeve_x * 0.16
+    z -= np.sign(z) * chest * 0.008
+    sleeve_x = ramp(abs(x), 0.18, 0.24) * (1 - ramp(abs(x), 0.42, 0.48))
+    y -= (y - 1.450) * sleeve_x * 0.07
+    z -= (z + 0.028) * sleeve_x * 0.12
     update_bounds(worker, index)
     brows = worker.doc['meshes'][0]['primitives'][0]['attributes']['POSITION']
     bx, by, _bz = worker.attribute(brows).T
@@ -246,11 +245,6 @@ def update_bounds(model, index):
     accessor = model.doc['accessors'][index]
     accessor['min'] = vertices.min(axis=0).tolist()
     accessor['max'] = vertices.max(axis=0).tolist()
-
-
-def hair_paint(rgb):
-    value = rgb.mean(axis=2)
-    return np.stack([value * 0.45 + 5, value * 0.35 + 4, value * 0.33 + 10], axis=2)
 
 
 def loader_paint(rgb):
@@ -269,17 +263,38 @@ def main():
     cli.add_argument('scifi_essentials', type=Path)
     cli.add_argument('output', type=Path)
     args = cli.parse_args()
-    worker = Model(args.base_characters / 'Base Characters/Godot - UE/Superhero_Male_FullBody.gltf')
-    hair = Model(args.base_characters / 'Hairstyles/Origin at 0/glTF (Godot)/Hair_SimpleParted.gltf')
-    bot = Model(args.scifi_essentials / 'glTF/Enemy_Trilobite.gltf')
-    worker_pattern = mask_positions(worker, 1024)
-    fabric = worker.paint(2, lambda colors: workwear(colors, worker_pattern), 1024)
-    reshape(worker)
     args.output.mkdir(parents=True, exist_ok=True)
-    worker.pack(args.output / 'riveter.glb', dict([fabric, worker.paint(0, hair_paint, 512)]))
-    hair.pack(args.output / 'riveter-hair.glb', dict([hair.paint(0, hair_paint, 512)]))
-    bot.doc['animations'] = [a for a in bot.doc['animations'] if a['name'] in ('Idle', 'Run', 'TurnOff')]
-    bot.pack(args.output / 'yard-loader.glb', dict([bot.paint(0, loader_paint, 1024)]))
+    for style in FIGHTERS:
+        bake_human(args.base_characters, args.output, style)
+    if args.scifi_essentials != Path('-'):
+        bot = Model(args.scifi_essentials / 'glTF/Enemy_Trilobite.gltf')
+        bot.doc['animations'] = [a for a in bot.doc['animations'] if a['name'] in ('Idle', 'Run', 'TurnOff')]
+        bot.pack(args.output / 'yard-loader.glb', dict([bot.paint(0, loader_paint, 1024)]))
+
+
+def bake_human(base, output, style):
+    sex, haircut, _ = FIGHTERS[style]
+    worker = Model(base / f'Base Characters/Godot - UE/Superhero_{sex}_FullBody.gltf')
+    hair = Model(base / f'Hairstyles/Origin at 0/glTF (Godot)/Hair_{haircut}.gltf')
+    pattern = mask_positions(worker, 1024)
+    paint = workwear if style == 'riveter' else lambda rgb, coords: uniform(rgb, coords, style)
+    fabric = worker.paint(2, lambda colors: paint(colors, pattern), 1024)
+    if style == 'riveter':
+        reshape(worker)
+    else:
+        for i, part in enumerate(worker.doc['meshes']):
+            attributes = part['primitives'][0]['attributes']
+            index = attributes['POSITION']
+            fit_clothes(worker.attribute(index), worker.attribute(attributes['NORMAL']), style, i == 2)
+            update_bounds(worker, index)
+    if style == 'marshal':
+        index = hair.doc['meshes'][0]['primitives'][0]['attributes']['POSITION']
+        vertices = hair.attribute(index)
+        vertices[:] += (vertices - [0.0, 1.698, -0.017]) * 0.035
+        update_bounds(hair, index)
+    dye = lambda rgb: dye_hair(rgb, style)
+    worker.pack(output / f'{style}.glb', dict([fabric, worker.paint(0, dye, 512)]))
+    hair.pack(output / f'{style}-hair.glb', dict([hair.paint(0, dye, 512)]))
 
 
 if __name__ == '__main__':
