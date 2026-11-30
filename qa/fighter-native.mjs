@@ -289,11 +289,14 @@ async function scenario(test, result, look) {
 
 try {
   const selected = process.env.QA_FIGHTER_LAYOUT;
+  const selectedLook = process.env.QA_FIGHTER_LOOK;
   for (const mobile of [false, true]) {
     const layout = mobile ? 'mobile' : 'desktop';
     if (selected && selected !== layout) continue;
     for (let look = 0; look < (mobile ? Math.max(1, roster.length) : 1); look++) {
-      const label = `${layout}-${roster[look] ?? 'riveter'}`;
+      const fighter = roster[look] ?? 'riveter';
+      if (selectedLook && selectedLook !== fighter) continue;
+      const label = `${layout}-${fighter}`;
       const result = await withPair(mobile, look, label, near, (test, result) => scenario(test, result, look));
       receipt.runs.push(result);
       if (mobile) for (const [view, pose] of [['side', side], ['rear', rear]]) {
@@ -303,12 +306,12 @@ try {
       }
       console.log(label, 'pass');
     }
-    if (mobile) receipt.loader = await withPair(true, 0, 'mobile-loader', near, async (test, result) => {
+    if (mobile && (!selectedLook || selectedLook === 'loader')) receipt.loader = await withPair(true, 0, 'mobile-loader', near, async (test, result) => {
       result.fighter = 'loader';
       result.motions.jump = await jump(test);
     }, true);
   }
-  assert.ok(receipt.runs.length);
+  assert.ok(receipt.runs.length || receipt.loader);
   receipt.pass = true;
 } finally {
   await browser.close();
