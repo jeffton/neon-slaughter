@@ -1,0 +1,9 @@
+[
+  { "map": "dispatch", "name": "underpass", "from": [0, 0, -8], "at": [0, 1.45, 1], "opponent": [0, 0, 1], "fight": true },
+  { "map": "switchyard", "name": "shelter-exit", "from": [17, 0, 13], "at": [16, 1.45, 5.5], "opponent": [16, 0, 5.5], "fight": true },
+  { "map": "switchyard", "name": "rails-and-stairs", "from": [4, 0, 13.5], "at": [-1, 1.45, 1], "opponent": [-1, 0, 1] },
+  { "map": "switchyard", "name": "horizon", "from": [1, 0, 12.25], "at": [-6, 3.5, -23], "opponent": [-0.7, 0, -6] },
+  { "map": "prism", "name": "court-stairs", "from": [0, 0, 12], "at": [0, 3.45, 3.8], "opponent": [0, 2, 3.8], "fight": true },
+  { "map": "prism", "name": "pylon-cover", "from": [15, 0, 12], "at": [7, 1.45, 10.7], "opponent": [7, 0, 10.7] },
+  { "map": "prism", "name": "horizon", "from": [4, 2, 3.7], "at": [-14.7, 4, -10.4], "opponent": [-5, 2, -2.1] }
+]
