@@ -93,7 +93,7 @@ export function cloneFighter(index = 0) {
   const scene = clone(fighters[index]);
   const meshes = [];
   scene.traverse(part => {
-    if (part.name !== 'Ink' && distantGeometry.has(part.geometry)) {
+    if (distantGeometry.has(part.geometry)) {
       meshes.push({ part, near: part.geometry, far: distantGeometry.get(part.geometry) });
     }
   });
