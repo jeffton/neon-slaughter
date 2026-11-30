@@ -43,6 +43,8 @@ export function gaitPose(state, out) {
   const lateral = Math.abs(across) * strength;
   const sway = Math.sin(phase * TAU) * strength;
   out.speed = Math.hypot(vx, vz);
+  out.air = air;
+  out.chassisTilt = air * (falling * 0.20 - rising * 0.16);
   out.drop = (strength * (0.093 + 0.019 * Math.cos(phase * TAU * 2)) + lateral * 0.033) * (1 - air) + impact * 0.14;
   out.lean = (0.11 * Math.max(ahead, 0) + 0.045 * Math.min(ahead, 0)) * strength * (1 - air)
     + (0.13 + 0.12 * rising) * air + impact * 0.13;

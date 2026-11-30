@@ -70,6 +70,23 @@ try {
       }
       return { name, low, high, spread, muzzleRange, restGripError, gripError, highAimGrip, counterSamples, presentedYError, tuck, extended, landing };
     });
+    const loader = createAvatar(true);
+    const chassis = loader.getObjectByName('Body');
+    let bot = { ...base, pitch: 0, x: 0, z: 0 };
+    const deck = [{ x: 0, y: 1, z: 0, w: 32, h: 2, d: 32 }];
+    updateAvatar(loader, bot, 0, camera);
+    const idleChassis = chassis.quaternion.clone();
+    let suspended = 0;
+    let heightError = 0;
+    let tick = 0;
+    do {
+      bot = move(bot, { x: 0, z: 1, yaw: base.yaw, pitch: 0, jump: tick === 0 }, DT, deck);
+      updateAvatar(loader, bot, ++tick * DT, camera);
+      if (!bot.grounded && bot.vy < -4) {
+        suspended = Math.max(suspended, chassis.quaternion.angleTo(idleChassis));
+      }
+      heightError = Math.max(heightError, Math.abs(loader.position.y - bot.y));
+    } while (!bot.grounded);
     const crowd = Array.from({ length: 64 }, (_, i) => createAvatar(false, i % FIGHTERS.length));
     const durations = [];
     for (let tick = 0; tick < 240; ++tick) {
@@ -78,9 +95,11 @@ try {
       if (tick >= 60) durations.push(performance.now() - start);
     }
     durations.sort((a, b) => a - b);
-    return { candidates, crowdPoseP95Ms: durations[Math.floor(durations.length * 0.95)] };
+    return { candidates, bot: { suspended, heightError }, crowdPoseP95Ms: durations[Math.floor(durations.length * 0.95)] };
   });
   console.log(JSON.stringify(report, null, 2));
+  assert.equal(report.bot.heightError, 0, 'loader uses the authoritative jump height');
+  assert.ok(report.bot.suspended > 0.12 && report.bot.suspended < 0.52, 'loader suspension pitches and does not accumulate orientation');
   for (const result of report.candidates) {
     const { name, low, high, spread, muzzleRange, restGripError, gripError, highAimGrip, counterSamples, presentedYError, tuck, extended, landing } = result;
     assert.ok(low > -0.035 && high > 0.16 && spread > 0.38, `${name}: reaching and lifting without sinking ankles`);

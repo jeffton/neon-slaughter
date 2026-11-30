@@ -27,7 +27,9 @@ function buildArm(scene, side) {
   const upper = joint(scene, 'upperarm_' + side);
   const fore = joint(scene, 'lowerarm_' + side);
   const palm = joint(scene, 'hand_' + side);
-  const bend = new T.Vector3(side === 'r' ? -0.93 : 0.99, -0.51, 0.30);
+  const bend = side === 'r'
+    ? new T.Vector3(-0.58, -0.82, 0.27)
+    : new T.Vector3(0.43, -0.89, 0.16);
   const target = side === 'r'
     ? new T.Vector3(0.064, -0.083, 0.141)
     : new T.Vector3(-0.086, -0.069, 0.014);
@@ -217,6 +219,8 @@ function buildLoader() {
   const pack = new T.Group();
   const mount = new T.Group();
   const joint = scene.getObjectByName('GunR');
+  const chassis = scene.getObjectByName('Body');
+  const chassisMix = chassis.quaternion.clone();
   const offset = new T.Vector3(0.025, 1.398, -0.233);
   pack.add(scene, mount);
   joint.worldToLocal(offset);
@@ -231,6 +235,7 @@ function buildLoader() {
   }
   return { pack, mount,
     collapse() {
+      chassis.quaternion.copy(chassisMix);
       const off = action('TurnOff').reset().setLoop(T.LoopOnce, 1).play();
       const walking = run.getEffectiveWeight();
       const pitch = mount.rotation.x;
@@ -246,10 +251,13 @@ function buildLoader() {
       };
     },
     animate(pitch, dt, gait) {
-      const walking = Math.min(1, gait.speed * 0.8);
+      const walking = Math.min(1, gait.speed * 0.8) * (1 - gait.air);
       idle.setEffectiveWeight(1 - walking);
       run.setEffectiveWeight(walking).setEffectiveTimeScale(0.83 + walking * 0.25);
+      chassis.quaternion.copy(chassisMix);
       mixer.update(dt);
+      chassisMix.copy(chassis.quaternion);
+      chassis.rotateX(gait.chassisTilt);
       aimTool(pitch);
     },
   };
