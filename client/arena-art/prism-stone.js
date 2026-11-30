@@ -40,7 +40,7 @@ export function gardenStones(root, arena) {
         float ribbon=abs(sin(length(q*vec2(.91,1.05))*1.68+.28*grain));
         diffuseColor.rgb*=.88+.12*feather(ribbon,.16,.10)+.075*grain;
       }else if(abs(p.y-2.)<.015 && max(abs(p.x),abs(p.z))<5.){
-        float r=length(p.xz), a=atan(p.x,p.z);
+        float r=length(p.xz), a=atan(p.x,abs(p.z)<.0001?.0001:p.z);
         float pool=1.-smoothstep(2.88,2.98,r);
         vec3 water=mix(vec3(.075,.17,.20),vec3(.22,.36,.35),.5+.5*sin(r*8.+.8*cos(a*6.)+.2*grain));
         diffuseColor.rgb=mix(diffuseColor.rgb,water,pool*.9);
