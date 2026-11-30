@@ -43,7 +43,7 @@
     <div id="overlay">
       <div class="intro">
         <h1>NEON <br /><em>SLAUGHTER</em></h1>
-        <label class="name-option">Player name<input id="player-name" type="text" autocomplete="nickname" spellcheck="false" /></label>
+        <label class="name-option">Player name<input id="player-name" disabled type="text" autocomplete="nickname" spellcheck="false" /></label>
         <label class="invert-option"><input id="invert-y" type="checkbox" /> Invert Y</label>
         <button id="start" disabled>LOADING</button>
         <p id="startup-error" role="alert" hidden></p>
@@ -56,6 +56,8 @@
         }
       }
       try {
+        const { initNameField } = await import("/client/names.js");
+        initNameField();
         await import("/client/main.js");
       } catch (error) {
         console.error("NEON SLAUGHTER startup failed:", error);

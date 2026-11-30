@@ -6,7 +6,7 @@ const FADE = 0.53;
 const GRAVITY = 13;
 
 export function fallenPose(previous, current) {
-  if (!previous || previous.respawnAt || current.deaths <= previous.deaths) return;
+  if (!previous || previous.membership !== current.membership || previous.respawnAt || current.deaths <= previous.deaths) return;
   if (current.life !== previous.life) return { ...previous, deaths: current.deaths };
   if (current.respawnAt) return current;
 }
@@ -110,7 +110,7 @@ export function createCorpsePresentation(scene, takeAvatar) {
     present(now, viewpoint, boxes) {
       for (const event of pending.values()) {
         const current = roster.get(event.pose.id);
-        if (current && event.pose.y >= 0 && current.deaths >= event.pose.deaths && now - event.at < COLLAPSE) {
+        if (current && current.membership === event.pose.membership && event.pose.y >= 0 && current.deaths >= event.pose.deaths && now - event.at < COLLAPSE) {
           bodies.add(startBody(scene, takeAvatar, event, viewpoint, reduced.matches, boxes));
         }
       }
@@ -118,7 +118,7 @@ export function createCorpsePresentation(scene, takeAvatar) {
       for (const body of bodies) {
         const age = Math.max(0, now - body.at);
         const current = roster.get(body.pose.id);
-        if (!current || current.deaths < body.pose.deaths || age >= body.fadeAt + body.duration) {
+        if (!current || current.membership !== body.pose.membership || current.deaths < body.pose.deaths || age >= body.fadeAt + body.duration) {
           release(body);
           bodies.delete(body);
         } else presentBody(body, age);

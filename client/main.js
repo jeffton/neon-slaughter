@@ -10,7 +10,7 @@ import {
 } from "./rigs.js";
 import { createArenaViews } from "./arena-scene.js";
 import { createNetwork } from "./network.js";
-import { initNameField, initScoreboard, renderScoreboard } from "./names.js";
+import { playerName, initScoreboard, renderScoreboard } from "./names.js";
 import { createInput } from "./input.js";
 import { createAudio } from "./audio.js";
 import { createEffects } from "./effects.js";
@@ -88,7 +88,6 @@ const overlay = document.querySelector("#overlay");
 const startButton = document.querySelector("#start");
 const notice = document.querySelector("#notice");
 const crosshair = document.querySelector("#crosshair");
-const playerName = initNameField();
 initScoreboard();
 const killsLabel = document.querySelector("#kills");
 const deathsLabel = document.querySelector("#deaths");

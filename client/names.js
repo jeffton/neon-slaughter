@@ -3,12 +3,15 @@ import { generateName, normalizeName } from '../shared/names.js';
 export function initNameField() {
   const input = document.querySelector('#player-name');
   input.value = normalizeName(localStorage.getItem('player-name') || '') || generateName();
-  return () => {
-    const name = normalizeName(input.value) || generateName();
-    input.value = name;
-    localStorage.setItem('player-name', name);
-    return name;
-  };
+  input.disabled = false;
+}
+
+export function playerName() {
+  const input = document.querySelector('#player-name');
+  const name = normalizeName(input.value) || generateName();
+  input.value = name;
+  localStorage.setItem('player-name', name);
+  return name;
 }
 
 let latestPlayers = [];

@@ -43,6 +43,32 @@ test('interpolated opponents lift and land against the sampled authoritative gro
   assert.deepEqual(interpolateRemote(ground, takeoff, 0), ground);
 });
 
+test('a transfer resets prediction even when both rooms have the same map, epoch and life', (t) => {
+  const original = globalThis.WebSocket;
+  globalThis.WebSocket = Socket;
+  t.after(() => { globalThis.WebSocket = original; });
+  const net = createNetwork({ url: 'ws://localhost/socket' });
+  t.after(() => net.close());
+  const ws = Socket.current;
+  ws.receive({ t: 'hello', id: 'self' });
+  const frame = (membership, tick, x) => ({
+    ...state('dispatch', 1, tick, [{ ...pose('self', x, 0, 0), membership }], []),
+    roomId: membership === 2 ? 2 : 1,
+  });
+  ws.receive(frame(1, 80, 0));
+  ws.bufferedAmount = 1;
+  net.step({ ...neutral, jump: true, firePressed: true });
+  ws.receive(frame(2, 80, 6));
+  ws.receive(frame(1, 81, 0));
+  assert.equal(net.sample().players[0].x, 6);
+  ws.bufferedAmount = 0;
+  net.step(neutral);
+  assert.deepEqual([ws.sent.at(-1).roomId, ws.sent.at(-1).jump, ws.sent.at(-1).firePressed], [2, false, false]);
+  ws.receive(frame(3, 81, -6));
+  ws.receive(frame(2, 82, 6));
+  assert.equal(net.sample().players[0].x, -6);
+});
+
 test('map epoch fences pending prediction, interpolation, pulses and out-of-order snapshots', (t) => {
   const original = globalThis.WebSocket;
   globalThis.WebSocket = Socket;
