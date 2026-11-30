@@ -50,6 +50,8 @@ A silent AudioWorklet tap samples realtime PCM from the final compressor; the or
 
 ## Input and transport
 
+After `npm run build`, run `bash qa/scoreboard-ping-native.sh` (Linux with `unshare`, `ip` and `tc`). Two independent Chromium contexts connect to an ephemeral server in an isolated network namespace. The kernel delays packets from one client by 45 ms outbound and 95 ms inbound. The test verifies both players see the same server-measured PING, removal of delay without a reconnect, bots and departures, kills/deaths, and touch, Tab and controller access. The optional directory argument selects where to save screenshots and the receipt; `SCOREBOARD_PING_DIST` selects the built client.
+
 Run `node qa/touch-respawn.mjs` after building to verify held, redirected and released touch movement across authoritative deaths in Chromium. Chromium defers delivery of the new-life snapshot so native drag/release can be tested during the client's dead phase even on slow renderers. `node qa/wpe-touch-respawn.mjs` uses WPEWebDriver (`WPEWebDriver -p 19488`) and one trusted W3C touch pointer over the ordinary live death window, with a CSS-only override to show the production stick when headless WPE reports a fine pointer. Both use a second actual match socket for the lethal hits. Set `QA_DIST` to use an existing build and `QA_OUTPUT` for screenshots and receipts.
 
 After building, run `node qa/invert-y.mjs` to verify the title-screen preference, keyboard and touch toggling, reload persistence, and authoritative look deltas using Chromium mouse, native touch, and a simulated standard controller. Set `CHROME_BIN` for a system browser and `QA_OUTPUT` for screenshots and the JSON receipt.

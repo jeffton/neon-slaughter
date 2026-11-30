@@ -29,8 +29,9 @@ async function listen(t, game, transport) {
   return `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
 }
 
-async function connect(t, endpoint) {
-  const socket = new WebSocket(endpoint);
+async function connect(t, endpoint, { pings } = {}) {
+  const socket = new WebSocket(endpoint, { autoPong: !pings });
+  if (pings) socket.on('ping', token => pings.push(token));
   t.after(() => socket.terminate());
   let id;
   let state;
@@ -752,6 +753,52 @@ test('outdated clients cannot trigger a split by attempting to join', async (t) 
   assert.deepEqual([...app.matches.rooms].map(match => match.inputs.size), [5, 4]);
 });
 
+test('scoreboard ping accepts only a fresh challenge from the same socket', async (t) => {
+  const game = new Game();
+  const compensate = t.mock.method(game, 'setLatency');
+  const endpoint = await listen(t, game);
+  const ownPings = [];
+  const otherPings = [];
+  const own = await connect(t, endpoint, { pings: ownPings });
+  assert.equal(own.player.pingMs, undefined);
+  assert.equal(own.state.players.filter(p => p.bot && p.pingMs === undefined).length, 2);
+  const other = await connect(t, endpoint, { pings: otherPings });
+  let applicationPong;
+  other.socket.on('message', bytes => {
+    const message = JSON.parse(bytes);
+    if (message.t === 'pong') applicationPong = message.n;
+  });
+  await until(() => ownPings.length && otherPings.length, 'both sockets receive unique challenges');
+
+  other.socket.pong(ownPings[0]);
+  const tick = other.state.tick;
+  other.socket.send(JSON.stringify({ t: 'ping', n: 1, pingMs: 1 }));
+  await until(() => applicationPong === 1, 'application ping handled separately');
+  await until(() => other.state.tick > tick, 'simulation continues after the unsolicited pong');
+  assert.equal(other.player.pingMs, undefined);
+  assert.equal(compensate.mock.callCount(), 0);
+
+  other.socket.pong(otherPings[0]);
+  const measured = await until(() => playerIn(own.state, other.id)?.pingMs !== undefined && own.state,
+    'the same round trip is visible to the other player');
+  const visibleRtt = playerIn(measured, other.id).pingMs;
+  assert.ok(Number.isInteger(visibleRtt) && visibleRtt > 0);
+  await until(() => other.player.pingMs === visibleRtt, 'both clients see the same server-measured ping');
+  assert.equal(playerIn(measured, own.id).pingMs, undefined);
+
+  await until(() => otherPings.length > 1, 'server issues another challenge');
+  other.socket.pong(otherPings[0]);
+  await until(() => other.player.pingMs === undefined, 'old ping disappears without another valid sample');
+  assert.equal(compensate.mock.callCount(), 1);
+  other.socket.pong(otherPings[1]);
+  await until(() => Number.isInteger(other.player.pingMs), 'a fresh sample replaces the stale ping');
+  assert.equal(compensate.mock.callCount(), 2);
+
+  other.socket.close();
+  await until(() => own.state.players.length === 3 && !playerIn(own.state, other.id),
+    'leaving drops the human row and brings back solo bots');
+});
+
 test('parallel admission distributes 68 players without a global seat limit', async (t) => {
   const app = createArcServer();
   t.after(() => app.close());
@@ -767,7 +814,7 @@ test('parallel admission distributes 68 players without a global seat limit', as
     const room = app.matches.byPlayer.get(peer.id);
     return peer.state.roomId === room.roomId &&
       peer.state.players.length === room.inputs.size &&
-      peer.state.players.every(player => !player.bot && room.players.has(player.id));
+      peer.state.players.every(player => !player.bot && room.players.has(player.id) && Number.isInteger(player.pingMs));
   }), 'all admitted sockets receive only their own room');
 });
 

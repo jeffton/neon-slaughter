@@ -126,9 +126,11 @@ async function checkScoreboard(a, b) {
   const board = a.page.locator('#scoreboard');
   await a.page.locator('#score').tap();
   await board.waitFor({ state: 'visible' });
-  assert.deepEqual((await board.locator(':scope > div').allTextContents()).sort(),
-    [`${a.name}1 / 0`, `${b.name}0 / 1`].sort());
-  assert.equal(await board.locator('.self').textContent(), `${a.name}1 / 0`);
+  assert.deepEqual(await board.locator('thead th').allTextContents(), ['PLAYER', 'K / D', 'PING']);
+  const rows = await board.locator('tbody tr').evaluateAll(rows => rows.map(row =>
+    Array.from(row.cells).slice(0, 2).map(cell => cell.textContent)));
+  assert.deepEqual(rows.sort(), [[a.name, '1 / 0'], [b.name, '0 / 1']].sort());
+  assert.equal(await board.locator('.self td:first-child').textContent(), a.name);
   await a.page.locator('#score').tap();
   await board.waitFor({ state: 'hidden' });
   await a.pad(undefined, { 8: 1 });
@@ -287,7 +289,7 @@ try {
   await browserMover.page.locator('#score').tap();
   const board = browserMover.page.locator('#scoreboard');
   await until('migrated native scoreboard contains only new opponents', async () => {
-    const names = await board.locator(':scope > div > span:first-child').allTextContents();
+    const names = await board.locator('tbody td:first-child').allTextContents();
     return await board.isVisible() && names.sort().join() === small.map(peer => peer.name).sort().join();
   });
   await browserMover.page.locator('#score').tap();

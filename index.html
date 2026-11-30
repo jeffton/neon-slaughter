@@ -26,7 +26,18 @@
           <div><strong id="deaths">0</strong><span>Deaths</span></div>
         </div>
       </header>
-      <div id="scoreboard" hidden aria-label="Scoreboard"></div>
+      <div id="scoreboard" hidden>
+        <table aria-label="Scoreboard">
+          <thead>
+            <tr>
+              <th scope="col">PLAYER</th>
+              <th scope="col">K / D</th>
+              <th scope="col" title="Round-trip time in milliseconds" aria-label="Ping in milliseconds">PING</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
       <div id="crosshair"></div>
       <div id="notice"></div>
       <footer>

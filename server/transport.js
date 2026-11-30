@@ -9,6 +9,7 @@ const INPUT_HZ = 60;
 const BUFFER_SECONDS = 0.25;
 const SNAPSHOT_EVERY = 2;
 const PING_MS = 2000;
+const PING_FRESH_MS = 2 * PING_MS;
 const HEARTBEAT_MS = 15_000;
 const MAX_PACKET_BYTES = 512;
 const AIM_ACTIVITY_RAD = 0.012;
@@ -72,6 +73,16 @@ export function snapshotWire(state) {
   });
 }
 
+function roomWire(state, roomId, samples) {
+  const at = performance.now();
+  const players = state.players.map(player => {
+    const sample = samples.get(player.id);
+    return sample && at - sample.at < PING_FRESH_MS
+      ? { ...player, pingMs: Math.round(sample.rtt) } : player;
+  });
+  return snapshotWire({ ...state, roomId, players });
+}
+
 function ping(socket, peer) {
   const token = randomBytes(8);
   peer.challenge = { token, at: performance.now() };
@@ -81,6 +92,7 @@ function ping(socket, peer) {
 export function attachTransport(server, matches, { now = () => performance.now() } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PACKET_BYTES, autoPong: false });
   const peers = new Map();
+  const samples = new Map();
   let previous = performance.now();
   let accumulator = 0;
   const interval = 1000 / INPUT_HZ;
@@ -99,8 +111,13 @@ export function attachTransport(server, matches, { now = () => performance.now()
     wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, name));
   }
 
+  function forget(socket, id) {
+    samples.delete(id);
+    return peers.delete(socket);
+  }
+
   function leave(socket, peer) {
-    if (peers.delete(socket)) matches.leave(peer.id);
+    if (forget(socket, peer.id)) matches.leave(peer.id);
   }
 
   function expire(socket, peer, at) {
@@ -115,7 +132,7 @@ export function attachTransport(server, matches, { now = () => performance.now()
     for (const [socket, peer] of peers) {
       const open = socket.readyState === WebSocket.OPEN;
       if (open && at - peer.activeAt < INACTIVE_MS) continue;
-      peers.delete(socket);
+      forget(socket, peer.id);
       departing.push(peer.id);
       if (open) socket.close(INACTIVE_CLOSE, 'Inactive');
     }
@@ -157,8 +174,13 @@ export function attachTransport(server, matches, { now = () => performance.now()
     socket.on('ping', (payload) => { peer.controlPong = payload; });
     socket.on('pong', (token) => {
       if (!peers.has(socket) || !peer.challenge?.token.equals(token)) return;
-      peer.seenPong = performance.now();
-      syncPeer(peer).setLatency(peer.id, peer.seenPong - peer.challenge.at);
+      const at = performance.now();
+      const rtt = at - peer.challenge.at;
+      const previous = samples.get(peer.id);
+      const smoothed = previous && at - previous.at < PING_FRESH_MS ? (previous.rtt + rtt) / 2 : rtt;
+      samples.set(peer.id, { at, rtt: smoothed });
+      peer.seenPong = at;
+      syncPeer(peer).setLatency(peer.id, rtt);
       peer.challenge = undefined;
     });
     socket.on('close', () => leave(socket, peer));
@@ -214,7 +236,7 @@ export function attachTransport(server, matches, { now = () => performance.now()
       const game = syncPeer(peer);
       if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount) continue;
       if (peer.lastMembership === peer.membership && peer.lastEpoch === game.arenaEpoch && game.tick % SNAPSHOT_EVERY) continue;
-      if (!wires.has(game)) wires.set(game, snapshotWire({ ...states.get(game), roomId: game.roomId }));
+      if (!wires.has(game)) wires.set(game, roomWire(states.get(game), game.roomId, samples));
       socket.send(wires.get(game));
       peer.lastMembership = peer.membership;
       peer.lastEpoch = game.arenaEpoch;

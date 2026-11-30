@@ -98,28 +98,39 @@ footer .weapon {
   position: absolute;
   top: calc(76px + var(--safe-top));
   right: calc(28px + var(--safe-right));
-  width: min(240px, 70vw);
+  width: min(280px, 70vw);
   padding: 10px 12px;
   background: #07111eea;
   font-size: 13px;
   font-weight: 700;
 }
-#scoreboard > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 3px 0;
+#scoreboard table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
 }
-#scoreboard > div span:first-child {
+#scoreboard th,
+#scoreboard td {
+  padding: 3px 0;
+  white-space: nowrap;
+  text-align: right;
+}
+#scoreboard th {
+  color: #aef7fb;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  border-bottom: 1px solid #aef7fb40;
+}
+#scoreboard th:first-child,
+#scoreboard td:first-child {
+  padding-right: 8px;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: left;
 }
-#scoreboard > div span:last-child {
-  flex-shrink: 0;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
+#scoreboard th:nth-child(2) { width: 5rem; }
+#scoreboard th:last-child { width: 3rem; }
 #scoreboard .self { color: var(--ice); }
 #crosshair {
   position: absolute;
@@ -244,15 +255,19 @@ button {
 
 @media (pointer: coarse) {
   #scoreboard {
+    top: calc(116px + var(--safe-top));
     left: calc(20px + var(--safe-left));
     right: auto;
-    width: min(200px, calc(50% - 28px - var(--safe-left)));
-    padding-inline: 8px;
+    width: min(220px, calc(100% - 40px - var(--safe-left) - var(--safe-right)));
+    padding: 6px 8px;
     font-size: 12px;
   }
-  #scoreboard > div {
-    gap: 6px;
+  #scoreboard th,
+  #scoreboard td {
+    padding-block: 2px;
   }
+  #scoreboard th:nth-child(2) { width: 4rem; }
+  #scoreboard th:last-child { width: 2.5rem; }
   #touch {
     display: block;
   }
@@ -277,10 +292,11 @@ button {
 @media (pointer: coarse) and (orientation: landscape) {
   #scoreboard {
     top: calc(12px + var(--safe-top));
-    padding-block: 6px;
+    width: min(220px, calc(50% - 28px - var(--safe-left)));
     line-height: 16px;
   }
-  #scoreboard > div {
+  #scoreboard th,
+  #scoreboard td {
     padding-block: 1px;
   }
   .intro h1 {

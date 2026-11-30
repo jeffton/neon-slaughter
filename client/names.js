@@ -79,22 +79,23 @@ export function renderScoreboard(players, id) {
     board.hidden = true;
     document.querySelector('#score').setAttribute('aria-expanded', 'false');
     lastRendered = '';
-    board.replaceChildren();
+    board.querySelector('tbody').replaceChildren();
     return;
   }
   if (board.hidden) return;
-  const signature = JSON.stringify([players.map(({ id, name, kills, deaths }) => [id, name, kills, deaths]), id]);
+  const entries = players.map(player =>
+    [player.id, player.name, `${player.kills} / ${player.deaths}`, player.pingMs ?? '—']);
+  const signature = JSON.stringify([entries, id]);
   if (signature === lastRendered) return;
   lastRendered = signature;
-  board.replaceChildren();
-  for (const player of players) {
-    const row = document.createElement('div');
-    if (player.id === id) row.className = 'self';
-    const name = document.createElement('span');
-    name.textContent = player.name;
-    const score = document.createElement('span');
-    score.textContent = `${player.kills} / ${player.deaths}`;
-    row.append(name, score);
-    board.append(row);
-  }
+  board.querySelector('tbody').replaceChildren(...entries.map(([playerId, ...cells]) => {
+    const row = document.createElement('tr');
+    if (playerId === id) row.className = 'self';
+    for (const value of cells) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  }));
 }
