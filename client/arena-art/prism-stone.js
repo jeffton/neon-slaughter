@@ -57,7 +57,6 @@ const paint = `
     chamber*=.58+.42*smoothstep(.08,.13,rib);
     chamber+=vec3(.065,.058,.13)*inside(abs(uv.y+.46+.19*uv.x)-.10);
     bool annex=(p.z < -15.9 && abs(p.x)<3.8) || (p.x < -19.9 && abs(p.z+8.)<3.8);
-    if(annex && window<0.) discard;
     float bay=floor((u+4.)/8.);
     if(mod(abs(bay),2.)>.5){
       float louver=fract((uv.y+.14*uv.x)*1.75);
@@ -68,6 +67,7 @@ const paint = `
     float sill=bevelRect(uv-vec2(.64,-2.35),vec2(2.24,.19),.10);
     base=mix(base,vec3(.055,.058,.070)*(1.+.58*step(.45,fract(uv.x*3.2))),inside(sill));
     base*=1.-.34*inside(abs(p.y-.83)-.035);
+    if(annex && window<0.) discard;
   } else if(min(span.x,span.z)<.51 && max(span.x,span.z)<4. && span.y<=2.01){
     float rim=abs(abs(cap?(span.x<span.z?localPt.z*span.z:localPt.x*span.x):q.x)-1.53);
     base*=cap?1.:.57;

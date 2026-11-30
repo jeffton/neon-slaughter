@@ -71,7 +71,7 @@ export function observationLabs(kit, root) {
       }
     }
     const pane = new T.Mesh(glazing, glass);
-    pane.position.set(...pos(0, 5.04, 0.06));
+    pane.position.set(...pos(0, 5.04, 0.0005));
     pane.rotation.y = north ? 0 : Math.PI / 2;
     root.add(pane);
     for (const s of [-1, 1]) {
