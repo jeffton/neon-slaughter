@@ -10,7 +10,7 @@ import { ARENA_DURATION_TICKS } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { aimAtLane, fightLane, holdStick, setFixturePosition } from './arena-fixtures.mjs';
 import { distance, openClient, until } from './browser.mjs';
-import { checkFrames, humans, member, openPeer, score, settle } from './match-wire.mjs';
+import { checkFrames, humans, legacyAdmission, member, openPeer, score, settle } from './match-wire.mjs';
 
 const seats = 8;
 const peers = [];
@@ -266,6 +266,10 @@ try {
   await groups('hard eight-seat single room', sizes(8));
   const original = a.last.roomId;
   const retained = peers.map(peer => [peer, peer.id, score(peer), member(peer).look]);
+  const preLegacy = a.last.tick;
+  assert.equal(await legacyAdmission(origin), 426, 'unsupported clients rejected before match admission');
+  await until('no ninth admission after legacy attempt', () => peers.every(peer => peer.last.tick > preLegacy + 8 &&
+    peer.last.roomId === original && humans(peer.last).length === seats));
   await joinWire('Runner 7');
   const [large, small] = await groups('ninth admission splits five and four', sizes(5, 4));
   assert.ok(large.every(peer => peer.last.roomId === original), 'five humans stay in the original match');

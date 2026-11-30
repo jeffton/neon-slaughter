@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
+import { get } from 'node:http';
 import { WebSocket } from 'ws';
 import { until } from './browser.mjs';
 
@@ -10,8 +12,26 @@ export const score = (peer, id = peer.id) => {
   return [kills, deaths];
 };
 
+export function legacyAdmission(url) {
+  return new Promise((resolve, reject) => {
+    const request = get(new URL('/socket', url), { headers: {
+      Upgrade: 'websocket', Connection: 'Upgrade', 'Sec-WebSocket-Version': '13',
+      'Sec-WebSocket-Key': randomBytes(16).toString('base64'),
+    } }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    request.on('error', reject);
+    request.on('upgrade', (_, socket) => {
+      socket.destroy();
+      reject(new Error('Legacy client reached WebSocket admission'));
+    });
+  });
+}
+
 export async function openPeer(url, name) {
   const endpoint = new URL('/socket', url);
+  endpoint.searchParams.set('v', '2');
   endpoint.searchParams.set('name', name);
   const socket = new WebSocket(endpoint);
   const peer = {
