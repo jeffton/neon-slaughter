@@ -1,6 +1,7 @@
 import { arenaById } from '../shared/arena.js';
 import { DT, move } from '../shared/motion.js';
 import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 
 const FRAME_HISTORY = 0.35;
 const INTERPOLATION_DELAY = 0.10;
@@ -41,7 +42,7 @@ export function interpolateRemote(from, to, alpha) {
 
 export function createNetwork({ url, name, onState, onStatus } = {}) {
   const endpoint = url ? new URL(url) : new URL('/socket', location.href.replace(/^http/, 'ws'));
-  endpoint.searchParams.set('v', '2');
+  endpoint.searchParams.set('v', String(WEBSOCKET_PROTOCOL_VERSION));
   if (name) endpoint.searchParams.set('name', name);
   const visibility = globalThis.document;
   let hiddenAt = visibility?.hidden ? Date.now() : undefined;

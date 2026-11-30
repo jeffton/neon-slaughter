@@ -12,14 +12,15 @@ function sampler(id) {
 }
 
 test('shaded shelter interiors do not leak onto exposed roofs or glass sky', () => {
-  for (const [id, x, edge, top] of [
-    ['switchyard', 17, 2.8, 3.28],
-    ['prism', -15, 3.26, 3.78],
+  for (const [id, x, z, edge, top] of [
+    ['switchyard', 17, 9.3, 2.8, 3.28],
+    ['prism', -18.4, 8, 3.05, 3.78],
+    ['prism', 18.4, -8, 3.05, 3.78],
   ]) {
     const sample = sampler(id);
-    assert(sample(x, edge, 9.3) > sample(x, 0.18, 9.3));
-    assert(sample(x, 0.18, 9.3) > 0);
-    assert.equal(sample(x, top, 9.3), 0);
+    assert(sample(x, edge, z) > sample(x, 0.18, z));
+    assert(sample(x, 0.18, z) > 0);
+    assert.equal(sample(x, top, z), 0);
   }
   assert.equal(sampler('switchyard')(19.5, 2, 0), 0);
 });

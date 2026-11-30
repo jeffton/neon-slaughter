@@ -4,6 +4,7 @@ import { request as httpsRequest } from 'node:https';
 import { readdir, readFile, stat } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 
 const origin = new URL(process.argv[2]);
 const dist = process.argv[4] ?? fileURLToPath(new URL('../dist/', import.meta.url));
@@ -69,7 +70,8 @@ async function verifyUpgradeRoute(path, expectedStatus) {
 }
 
 async function verifyProtocolGate() {
-    await verifyUpgradeRoute('/socket?v=2', 400);
+    await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`, 400);
+    await verifyUpgradeRoute('/socket?v=2', 426);
     await verifyUpgradeRoute('/socket', 426);
 }
 
@@ -93,6 +95,7 @@ async function verifyRetired() {
         await response.body.cancel();
     }
     await verifyUpgradeRoute('/socket', 410);
+    await verifyUpgradeRoute(`/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`, 410);
     await verifyUpgradeRoute('/socket?v=2', 410);
 }
 

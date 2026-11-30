@@ -31,17 +31,12 @@ const actor = (state, id) => state.players.find(p => p.id === id);
 function advanceEmptyRoom() {
   assert.equal(game.players.size, 0);
   assert.equal(game.arenaStartedAt, null);
-  for (let i = 0; i < ARENA_DURATION_TICKS * 2; i++) game.step();
+  for (let i = 0; i < ARENA_DURATION_TICKS * 2; i++) app.matches.step();
 }
 
 async function origin() {
-  const join = game.join.bind(game);
   const damage = game.damage.bind(game);
   let incoming;
-  game.join = id => {
-    join(id);
-    sockets.set(id, incoming);
-  };
   game.damage = (target, amount, player) => {
     const killed = damage(target, amount, player);
     if (killed) summary.verifiedKills.push({ target: target.id, player, amount, tick: game.tick, arenaId: game.arena.id });
@@ -49,13 +44,19 @@ async function origin() {
   };
   app = createArcServer({ game, dist, transport: { now: () => 1 } });
   app.server.prependListener('upgrade', (_request, socket) => { incoming = socket; });
+  const join = app.matches.join.bind(app.matches);
+  app.matches.join = (id, name) => {
+    const room = join(id, name);
+    sockets.set(id, incoming);
+    return room;
+  };
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   return `http://127.0.0.1:${app.server.address().port}`;
 }
 
 async function phone(url, name) {
-  const client = await openClient(browser, url, name, viewport, { mobile: true });
+  const client = await openClient(browser, url, name, viewport, { mobile: true, direct: true });
   clients.push(client);
   await client.page.addInitScript(installDrawProbe);
   const session = await client.context.newCDPSession(client.page);
@@ -234,7 +235,7 @@ async function run() {
     await b.page.goto(url);
     const bots = await solo(a);
     await pic(a, `${arena.id}-solo`);
-    await b.go();
+    await b.page.locator('#start').click();
     await peers(a, b);
     const record = { id: arena.id, bots, epoch: a.last.arenaEpoch, collisionBoxes: arena.boxes.length,
       spawnPoints: arena.spawns.length, navNodes: arena.navNodes.length, navLinks: arena.navNodes.reduce((n, p) => n + p.links.length, 0) / 2,

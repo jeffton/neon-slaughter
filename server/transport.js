@@ -3,6 +3,7 @@ import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
 import { generateName, normalizeName } from '../shared/names.js';
 import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 import { WALK_DEAD_ZONE } from '../shared/motion.js';
 
 const INPUT_HZ = 60;
@@ -103,7 +104,7 @@ export function attachTransport(server, matches, { now = () => performance.now()
       return;
     }
     const url = new URL(request.url, 'http://localhost');
-    if (url.searchParams.get('v') !== '2') {
+    if (url.searchParams.get('v') !== String(WEBSOCKET_PROTOCOL_VERSION)) {
       socket.end('HTTP/1.1 426 Upgrade Required\r\nConnection: close\r\nUpgrade: websocket\r\nContent-Length: 0\r\n\r\n');
       return;
     }

@@ -76,10 +76,10 @@ function opticalBench({ piece, box, bar }, arena) {
   }
 }
 
-function gallery({ box, bar, piece }) {
+function gallery({ box, bar, piece }, bounds) {
   for (const isEnd of [true, false])
     for (const s of [-1, 1]) {
-      const bound = isEnd ? 16 : 20;
+      const bound = isEnd ? bounds.z : bounds.x;
       function block(color, u, y, offset, w, h, d, lit = false) {
         const pos = s * (bound - offset);
         (lit ? bar : box)(color, isEnd ? u : pos, y, isEnd ? pos : u, isEnd ? w : d, h, isEnd ? d : w);
@@ -98,7 +98,7 @@ function gallery({ box, bar, piece }) {
           block(iron, u + e * 2.7, 1.43, 0.073, 0.47, 0.37, 0.14);
         }
       }
-      const length = isEnd ? 40 : 32;
+      const length = 2 * (isEnd ? bounds.x : bounds.z);
       block(iron, 0, 8.76, 0.41, length, 0.44, 0.81);
       block(rail, 0, 8.98, 0.51, length, 0.13, 0.97);
       for (const h of [8.39, 8.12]) {
@@ -119,7 +119,7 @@ function gallery({ box, bar, piece }) {
     }
 }
 
-function lensHouse({ box, piece }) {
+function lensHouse({ box, piece }, bounds) {
   const delta = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
     q = new T.Quaternion(),
@@ -145,7 +145,7 @@ function lensHouse({ box, piece }) {
   for (let i = 0; i < 8; i++) {
     const a = (i * Math.PI) / 4,
       dir = [Math.cos(a), Math.sin(a)];
-    const limit = Math.min(19.6 / (Math.abs(dir[0]) + 1e-8), 15.6 / (Math.abs(dir[1]) + 1e-8));
+    const limit = Math.min((bounds.x - 0.4) / (Math.abs(dir[0]) + 1e-8), (bounds.z - 0.4) / (Math.abs(dir[1]) + 1e-8));
     const p = (r, y, offset = 0) => [dir[0] * r - dir[1] * offset, y, dir[1] * r + dir[0] * offset];
     for (const sign of [-1, 1]) {
       rod(p(4.3, 8.85, sign * 0.3), p(limit, 9.83, sign * 0.3), 0.2, 0.2, steel);
@@ -190,10 +190,14 @@ export function prismWorks(kit, arena, root) {
   key.position.set(-9, 16, 7);
   rim.position.set(14, 10, -12);
   root.add(key, rim);
-  vaultSurfaces(root, arena);
+  const walls = arena.boxes.filter(box => box.mat === 'wall');
+  const xWall = walls.find(box => box.x > 0);
+  const zWall = walls.find(box => box.z > 0);
+  const bounds = { x: xWall.x - xWall.w / 2, z: zWall.z - zWall.d / 2 };
+  vaultSurfaces(root, arena, bounds);
   opticalBench(kit, arena);
-  gallery(kit);
-  lensHouse(kit);
-  observationLabs(kit, root);
+  gallery(kit, bounds);
+  lensHouse(kit, bounds);
+  observationLabs(kit, root, bounds);
   return { x: -5.4, y: 3.4, z: 13.8, yaw: -0.38, pitch: 0.17 };
 }

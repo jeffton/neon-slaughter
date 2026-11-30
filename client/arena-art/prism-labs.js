@@ -1,6 +1,6 @@
 import * as T from 'three';
 
-export function observationLabs(kit, root) {
+export function observationLabs(kit, root, bounds) {
   const glass = new T.MeshBasicMaterial({
     color: 0x80b28f,
     transparent: true,
@@ -9,7 +9,7 @@ export function observationLabs(kit, root) {
   });
   const glazing = new T.PlaneGeometry(6.65, 4.12);
   for (const north of [true, false]) {
-    const origin = north ? [0, -16] : [-20, -8];
+    const origin = north ? [0, -bounds.z] : [-bounds.x, -8];
     const pos = (u, y, depth) =>
       north ? [origin[0] + u, y, origin[1] - depth] : [origin[0] - depth, y, origin[1] - u];
     const panel = (color, u, y, depth, w, h, d, lit = false) => {

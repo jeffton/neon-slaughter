@@ -9,6 +9,7 @@ import { ARENA_DURATION_TICKS, Game } from '../server/game.js';
 import { createArcServer } from '../server/main.js';
 import { DT } from '../shared/motion.js';
 import { DEATH_TICKS } from '../shared/death.js';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 
 const neutral = { yaw: 0, pitch: 0, x: 0, z: 0, fire: false, jump: false };
 
@@ -26,7 +27,7 @@ async function listen(t, game, transport) {
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  return `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  return `ws://127.0.0.1:${app.server.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
 }
 
 async function connect(t, endpoint, { pings } = {}) {
@@ -174,7 +175,7 @@ test('a join arriving exactly as the last peer expires starts a new map and cloc
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
   const previous = await connect(t, endpoint);
   const expired = once(previous.socket, 'close');
   app.matches.tick += ARENA_DURATION_TICKS;
@@ -200,7 +201,7 @@ test('an admission sweeps simultaneous expirations as one roster change', async 
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
   const [a, b] = await Promise.all([connect(t, endpoint), connect(t, endpoint)]);
   const expired = [a, b].map(peer => once(peer.socket, 'close'));
   const sweep = t.mock.method(app.matches, 'leaveMany');
@@ -488,7 +489,7 @@ async function impairedLink(t, endpoint) {
     server.on('error', () => client.terminate());
   });
   await once(relay, 'listening');
-  link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket?v=2`;
+  link.endpoint = `ws://127.0.0.1:${relay.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
   return link;
 }
 
@@ -721,7 +722,7 @@ test('outdated clients cannot trigger a split by attempting to join', async (t) 
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
-  const peers = await Promise.all(Array.from({ length: 8 }, () => connect(t, `${endpoint}?v=2`)));
+  const peers = await Promise.all(Array.from({ length: 8 }, () => connect(t, `${endpoint}?v=${WEBSOCKET_PROTOCOL_VERSION}`)));
   const [room] = app.matches.rooms;
   const attempted = [];
   const join = app.matches.join.bind(app.matches);
@@ -730,7 +731,7 @@ test('outdated clients cannot trigger a split by attempting to join', async (t) 
     return join(...args);
   };
 
-  for (const path of ['', '?name=Old', '?v=1', '', '?v=3']) {
+  for (const path of ['', '?name=Old', '?v=1', '?v=2', `?v=${WEBSOCKET_PROTOCOL_VERSION + 1}`]) {
     const status = await new Promise((resolve, reject) => {
       const socket = new WebSocket(endpoint + path);
       socket.on('unexpected-response', (_request, response) => {
@@ -748,7 +749,7 @@ test('outdated clients cannot trigger a split by attempting to join', async (t) 
   assert.deepEqual(attempted, []);
   assert.deepEqual([...app.matches.rooms], [room]);
   assert.ok(peers.every(peer => app.matches.byPlayer.get(peer.id) === room));
-  await connect(t, `${endpoint}?v=2`);
+  await connect(t, `${endpoint}?v=${WEBSOCKET_PROTOCOL_VERSION}`);
   assert.equal(attempted.length, 1);
   assert.deepEqual([...app.matches.rooms].map(match => match.inputs.size), [5, 4]);
 });
@@ -804,7 +805,7 @@ test('parallel admission distributes 68 players without a global seat limit', as
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
   const peers = await Promise.all(Array.from({ length: 68 }, () => connect(t, endpoint)));
   const rooms = [...app.matches.rooms];
   assert.equal(rooms.length, 9);
@@ -828,7 +829,7 @@ test('a split discards buffered movement and fire while preserving socket sequen
   t.after(() => app.close());
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
-  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=2`;
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`;
   const step = async () => { await delay(36); timers[0](); };
   const connecting = connect(t, endpoint);
   await until(() => app.matches.byPlayer.size === 1, 'first socket admitted');

@@ -8,6 +8,7 @@ import { Game } from '../server/game.js';
 import { botBrain } from '../server/bots.js';
 import { EYE_HEIGHT } from '../shared/motion.js';
 import { WEAPONS } from '../shared/weapons.js';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 import { until } from './browser.mjs';
 import { shoot } from './visual.mjs';
 
@@ -51,7 +52,7 @@ class CorpseMatch extends Game {
 }
 
 async function wire(origin) {
-  const socket = new WebSocket(origin.replace('http:', 'ws:') + '/socket?v=2', { origin });
+  const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`, { origin });
   const c = { socket, states: [], seq: 0,
     get snapshots() { return this.states; },
     player(id = this.id) { return this.states.at(-1)?.players.find(p => p.id === id); },

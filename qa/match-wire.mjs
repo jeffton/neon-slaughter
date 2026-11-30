@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { get } from 'node:http';
 import { WebSocket } from 'ws';
 import { until } from './browser.mjs';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 
 export const humans = state => state?.players.filter(player => !player.bot) ?? [];
 export const member = (peer, id = peer.id) => peer.last?.players.find(player => player.id === id);
@@ -31,7 +32,7 @@ export function legacyAdmission(url) {
 
 export async function openPeer(url, name) {
   const endpoint = new URL('/socket', url);
-  endpoint.searchParams.set('v', '2');
+  endpoint.searchParams.set('v', String(WEBSOCKET_PROTOCOL_VERSION));
   endpoint.searchParams.set('name', name);
   const socket = new WebSocket(endpoint);
   const peer = {

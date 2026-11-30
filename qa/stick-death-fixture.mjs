@@ -1,5 +1,6 @@
 import { WebSocket } from 'ws';
 import { until } from './browser.mjs';
+import { WEBSOCKET_PROTOCOL_VERSION } from '../shared/protocol.js';
 
 export const stickArena = {
   id: 'dispatch',
@@ -9,7 +10,7 @@ export const stickArena = {
 };
 
 export async function connectAttacker(host, game, victimId) {
-  const socket = new WebSocket(`ws://${host}/socket?v=2`);
+  const socket = new WebSocket(`ws://${host}/socket?v=${WEBSOCKET_PROTOCOL_VERSION}`);
   let id;
   socket.on('message', data => {
     const msg = JSON.parse(data);

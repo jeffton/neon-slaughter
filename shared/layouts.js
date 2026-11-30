@@ -1,4 +1,4 @@
-function hall(id, name, palette) {
+function hall(id, name, palette, halfWidth = 20, halfDepth = 16) {
   const boxes = [], navNodes = [], spawns = [], pads = [];
   const arena = { id, name, palette, boxes, navNodes, spawns, pads };
   const box = (x, y, z, w, h, d, mat) => boxes.push({ x, y, z, w, h, d, mat });
@@ -23,13 +23,13 @@ function hall(id, name, palette) {
       box(x + dx * offset, h / 2, z + dz * offset, dx ? 0.5 : width, h, dz ? 0.5 : width, 'stair');
     }
   }
-  box(0, -0.4, 0, 41, 0.8, 33, 'floor');
+  box(0, -0.4, 0, 2 * halfWidth + 1, 0.8, 2 * halfDepth + 1, 'floor');
   for (const s of [-1, 1]) {
-    box(s * 20.4, 4.8, 0, 0.8, 9.6, 33, 'wall');
-    box(0, 4.8, s * 16.4, 40, 9.6, 0.8, 'wall');
+    box(s * (halfWidth + 0.4), 4.8, 0, 0.8, 9.6, 2 * halfDepth + 1, 'wall');
+    box(0, 4.8, s * (halfDepth + 0.4), 2 * halfWidth, 9.6, 0.8, 'wall');
   }
-  function spawn(x, z) {
-    spawns.push({ x, y: 0, z, yaw: Math.atan2(x, z) });
+  function spawn(x, z, faceX = 0, faceZ = 0) {
+    spawns.push({ x, y: 0, z, yaw: Math.atan2(x - faceX, z - faceZ) });
   }
   function pad(id, weapon, x, z, y = 0) { pads.push({ id, weapon, x, z, y }); }
   return { arena, box, route, spawn, pad, stairs };
@@ -67,32 +67,52 @@ function switchyard() {
   return arena;
 }
 
+function prismGallery({ box, route, spawn }, side, end) {
+  const p = (x, z) => [side * x, end * z];
+  const shell = side !== end;
+  if (shell) {
+    box(side * 16, 1.65, end * 8, 0.9, 3.3, 6, 'pier');
+    box(side * 18.4, 3.4, end * 8, 5.7, 0.2, 6, 'roof');
+    box(side * 20.85, 1.65, end * 7, 0.8, 3.3, 1.35, 'pier');
+  } else {
+    box(side * 16, 1.42, end * 8.1, 1.8, 2.84, 5.8, 'cargo');
+  }
+  const screenHeight = shell ? 2.86 : 2.62;
+  box(side * 8, screenHeight / 2, end * 12.35, shell ? 6.4 : 5.8, screenHeight, 1.4, 'case');
+  route(p(16, 0), p(16, 3.5), p(19, 4.2), p(19, 9), p(19, 13.8), p(13, 15), p(8, 15.3), p(3, 15.3), p(3, 11));
+  route(p(16, 3.5), p(13, 4));
+  route(p(19, 13.8), p(14, 12), p(13, 11));
+  route(p(13, 11), p(8, 10.6), p(3, 11));
+  spawn(...p(19, 9), ...p(17.6, 13.8));
+  spawn(...p(8, 15.3), ...p(3, 14.8));
+}
+
 function prism() {
   const { arena, box, route, spawn, pad, stairs } = hall('prism', 'Prism', {
     floor: 0x3f394e, wall: 0x38304e, deck: 0x947fae, cargo: 0x7342a3, accent: 0xca62ff, secondary: 0xc6ff49,
-  });
+  }, 22, 18);
   box(0, 1, 0, 10, 2, 10, 'deck');
   for (const s of [-1, 1]) {
     stairs(s * 5, 0, s, 0, 3.8);
     stairs(0, s * 5, 0, s, 3.8);
     route([0, 0, 2], [s * 4, 0, 2], [s * 10, 0], [s * 16, 0]);
-    route([0, 0, 2], [0, s * 4, 2], [0, s * 10], [0, s * 13]);
+    route([0, 0, 2], [0, s * 4, 2], [0, s * 10], [0, s * 11]);
+    box(s * 3.25, 2.92, s * 2.85, 1.15, 1.84, 2.65, 'pier');
+    box(s * 13, 1.32, s * 1.8, 4.1, 2.64, 1.1, 'cargo');
+    box(s * 20.3, 1.27, s * 1.6, 3.4, 2.54, 1.8, 'cargo');
+    box(s * 0.9, 1.43, s * 16.3, 1.45, 2.86, 3.4, 'pier');
     for (const e of [-1, 1]) {
       box(s * 10, 1.6, e * 8, 3, 3.2, 3, 'pier');
       box(s * 7, 0.7, e * 8, 3, 1.4, 1.8, 'case');
-      route([s * 16, 0], [s * 16, e * 7], [s * 16, e * 13], [s * 7, e * 13], [0, e * 13]);
+      prismGallery({ box, route, spawn }, s, e);
       route([s * 10, 0], [s * 10, e * 4], [s * 6, e * 4], [s * 5.8, e * 5.8], [s * 3, e * 7], [s * 3, e * 10], [0, e * 10]);
-      spawn(s * 16, e * 13);
-      spawn(s * 10, e * 10.7);
+      route([s * 10, e * 4], [s * 13, e * 4], [s * 13, e * 8], [s * 13, e * 11], [s * 13, e * 15]);
+      route([s * 3, e * 10], [s * 3, e * 11], [0, e * 11]);
     }
   }
-  box(-12.8, 1.7, 9.2, 0.8, 3.4, 6, 'pier');
-  box(-15, 3.5, 9.2, 5.2, 0.2, 6, 'roof');
-  box(-17.2, 1.7, 9.2, 0.8, 3.4, 2, 'pier');
-  box(13, 1.15, -9.2, 2.7, 2.3, 4.4, 'cargo');
   pad('apex', 'lance', 0, 0, 2);
-  pad('ultraviolet', 'fan', -16, 0);
-  pad('ion', 'orb', 16, 0);
+  pad('ultraviolet', 'fan', -3, -10);
+  pad('ion', 'orb', 13, 8);
   return arena;
 }
 

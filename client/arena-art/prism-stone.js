@@ -22,7 +22,7 @@ const workshop = `
   float linework(float d,float w){return inside(abs(d)-w);}
 `;
 
-const paint = `
+const paint = bounds => `
   vec3 p=worldPt;
   vec2 q=abs(localPt.x)>.499?localPt.zy*span.zy:localPt.xy*span.xy;
   vec2 halfSize=abs(localPt.x)>.499?span.zy*.5:span.xy*.5;
@@ -36,7 +36,7 @@ const paint = `
     float border=abs(max(abs(p.x),abs(p.z))-10.1);
     base*=1.-.35*inside(border-.15);
     base+=vec3(.12,.16,.11)*inside(border-.023);
-    float reflected=exp(-abs(abs(p.x)-19.)*.33)*exp(-abs(p.z-3.)*.11);
+    float reflected=exp(-abs(abs(p.x)-${(bounds.x - 1).toFixed(2)})*.33)*exp(-abs(p.z-3.)*.11);
     base+=vec3(.041,.075,.051)*reflected;
     float race=abs(min(abs(p.x),abs(p.z))-1.57);
     float fade=1.-smoothstep(9.4,12.8,max(abs(p.x),abs(p.z)));
@@ -57,7 +57,7 @@ const paint = `
     vec3 chamber=mix(vec3(.009,.035,.031),vec3(.024,.249,.136),glow+.16*smoothstep(-1.,1.,glass.y));
     chamber*=.58+.42*smoothstep(.08,.13,rib);
     chamber+=vec3(.036,.114,.050)*inside(abs(uv.y+.46+.19*uv.x)-.10);
-    bool annex=(p.z < -15.9 && abs(p.x)<3.8) || (p.x < -19.9 && abs(p.z+8.)<3.8);
+    bool annex=(p.z < -${(bounds.z - 0.1).toFixed(2)} && abs(p.x)<3.8) || (p.x < -${(bounds.x - 0.1).toFixed(2)} && abs(p.z+8.)<3.8);
     float bay=floor((u+4.)/8.);
     if(mod(abs(bay),2.)>.5){
       float louver=fract((uv.y+.14*uv.x)*1.75);
@@ -112,7 +112,7 @@ const paint = `
   diffuseColor.rgb=base;
 `;
 
-export function vaultSurfaces(root, arena) {
+export function vaultSurfaces(root, arena, bounds) {
   const geometry = new T.BoxGeometry();
   const kinds = { case: 1, cargo: 1, deck: 2 };
   geometry.setAttribute('kind', new T.InstancedBufferAttribute(
@@ -131,7 +131,7 @@ export function vaultSurfaces(root, arena) {
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + workshop)
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint);
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint(bounds));
   };
   const mesh = new T.InstancedMesh(geometry, material, arena.boxes.length);
   mesh.userData.arenaContact = true;
