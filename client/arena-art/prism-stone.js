@@ -1,73 +1,108 @@
 import * as T from 'three';
 
-const stoneColors = {
-  floor: 0x71667d,
-  wall: 0x57466a,
-  deck: 0x9580a5,
-  stair: 0xa493a6,
-  pier: 0x72587f,
-  case: 0x506c68,
-  cargo: 0x725476,
-  roof: 0x687271,
+const finishes = {
+  floor: 0x79758a,
+  wall: 0x686074,
+  deck: 0x90869b,
+  stair: 0xa397af,
+  pier: 0x6c6a83,
+  roof: 0x706c7f,
+  case: 0x79788d,
+  cargo: 0x70647d,
 };
 
-export function gardenStones(root, arena) {
-  const mat = new T.MeshLambertMaterial();
-  mat.onBeforeCompile = (shader) => {
+const workshop = `
+  varying vec3 worldPt, localPt, span;
+  float bevelRect(vec2 p, vec2 b, float r) {
+    vec2 q=abs(p)-b+r;
+    return length(max(q,0.))+min(max(q.x,q.y),0.)-r;
+  }
+  float inside(float d){return 1.-smoothstep(-max(.003,fwidth(d)),max(.003,fwidth(d)),d);}
+  float linework(float d,float w){return inside(abs(d)-w);}
+`;
+
+const paint = `
+  vec3 p=worldPt;
+  vec2 q=abs(localPt.x)>.499?localPt.zy*span.zy:localPt.xy*span.xy;
+  vec2 halfSize=abs(localPt.x)>.499?span.zy*.5:span.xy*.5;
+  bool cap=abs(localPt.y)>.499;
+  vec3 base=diffuseColor.rgb;
+  if(p.y<.004 && cap){
+    vec2 uv=p.xz/vec2(2.5,3.2);uv.x+=mod(floor(uv.y),2.)*.5;
+    vec2 edge=(.5-abs(fract(uv)-.5))*vec2(2.5,3.2);
+    float groove=min(edge.x,edge.y);
+    base*=.88+.10*fract(dot(floor(uv),vec2(.321,.123)))-.40*inside(groove-.016)+.09*linework(groove-.029,.009);
+    float border=abs(max(abs(p.x),abs(p.z))-10.1);
+    base*=1.-.35*inside(border-.15);
+    base+=vec3(.13,.11,.17)*inside(border-.023);
+    float reflected=exp(-abs(abs(p.x)-19.)*.33)*exp(-abs(p.z-3.)*.11);
+    base+=vec3(.035,.050,.094)*reflected;
+  } else if(max(span.x,span.z)>30. && !cap){
+    float u=span.x>span.z?p.x:p.z;
+    vec2 uv=vec2(mod(u+4.,8.)-4.,p.y-4.65);
+    float casing=bevelRect(uv,vec2(3.64,2.92),.54);
+    float window=bevelRect(uv+vec2(0.,-.39),vec2(3.21,1.94),.73);
+    base*=.76+.16*smoothstep(.0,3.,p.y);
+    base=mix(base,vec3(.039,.039,.066),inside(casing));
+    base+=vec3(.11,.095,.13)*linework(casing+.13,.055);
+    base+=vec3(.073,.078,.100)*linework(window-.14,.082);
+    vec2 glass=uv/vec2(3.2,1.94);
+    float glow=exp(-2.5*dot(glass-vec2(-.48,.75),glass-vec2(-.48,.75)));
+    float rib=abs(mod(uv.x+uv.y*.35,1.48)-.74);
+    vec3 chamber=mix(vec3(.021,.028,.056),vec3(.11,.22,.26),glow+.16*smoothstep(-1.,1.,glass.y));
+    chamber*=.58+.42*smoothstep(.08,.13,rib);
+    chamber+=vec3(.065,.058,.13)*inside(abs(uv.y+.46+.19*uv.x)-.10);
+    base=mix(base,chamber,inside(window));
+    float sill=bevelRect(uv-vec2(.64,-2.35),vec2(2.24,.19),.10);
+    base=mix(base,vec3(.055,.058,.070)*(1.+.58*step(.45,fract(uv.x*3.2))),inside(sill));
+    base*=1.-.34*inside(abs(p.y-.83)-.035);
+  } else if(!cap && span.y>.42){
+    vec2 inner=max(halfSize-vec2(.095,.09),vec2(.06));
+    float panel=bevelRect(q,inner,min(.23,inner.y*.38));
+    base*=.67+.32*inside(panel);
+    base*=1.-.64*linework(panel+.052,.025);
+    base+=vec3(.065,.062,.076)*linework(panel+.095,.020);
+    float aperture=bevelRect(q,inner*vec2(.74,.58),min(inner.y*.26,.28));
+    vec3 glazed=mix(vec3(.036,.040,.069),vec3(.117,.127,.175),smoothstep(-.6,.4,q.y));
+    glazed+=vec3(.061,.027,.09)*exp(-abs(q.y+.18*q.x)*6.);
+    base=mix(base,glazed,inside(aperture));
+    base+=vec3(.13,.11,.14)*linework(aperture-.042,.026);
+    float latch=bevelRect(abs(q)-inner*vec2(.83,.74),vec2(.067,.035),.012);
+    base+=vec3(.19,.15,.18)*inside(latch);
+  } else if(cap && abs(p.y-2.)<.015 && max(abs(p.x),abs(p.z))<5.01){
+    float r=length(p.xz);
+    base=mix(base,vec3(.065,.085,.119),inside(r-3.08));
+    base+=vec3(.12,.13,.16)*linework(r-2.83,.055);
+    base+=vec3(.19,.10,.26)*linework(r-2.52,.024);
+    base*=1.-.46*inside(min(abs(p.x),abs(p.z))-.04);
+  }
+  diffuseColor.rgb=base;
+`;
+
+export function vaultSurfaces(root, arena) {
+  const material = new T.MeshLambertMaterial();
+  material.name = 'Prism vault surfaces';
+  material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 gardenPoint;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 worldPt,localPt,span;')
       .replace(
         '#include <project_vertex>',
-        '#include <project_vertex>\ngardenPoint = (instanceMatrix * vec4(transformed,1.)).xyz;',
+        `#include <project_vertex>
+      worldPt=(instanceMatrix*vec4(transformed,1.)).xyz;
+      localPt=position;span=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-      varying vec3 gardenPoint;
-      float feather(float value, float mid, float width) { return smoothstep(mid-width,mid+width,value); }
-    `,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-      vec3 p=gardenPoint;
-      vec2 q=p.xz+.38*sin(p.zx*.99)+.22*sin(p.zx*2.17+p.xz*.61);
-      float grain=sin(q.x*1.3+q.y*.69)+.5*sin(q.x*2.1-q.y*1.72)+.24*sin(q.x*4.1+q.y*3.2);
-      if(p.y<.012){
-        float moss=feather(grain,.35,.42)*smoothstep(1.,5.,min(abs(p.x),abs(p.z)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.082,.175,.143),moss*.82);
-        float ribbon=abs(sin(length(q*vec2(.91,1.05))*1.68+.28*grain));
-        diffuseColor.rgb*=.88+.12*feather(ribbon,.16,.10)+.075*grain;
-      }else if(abs(p.y-2.)<.015 && max(abs(p.x),abs(p.z))<5.){
-        float r=length(p.xz), a=atan(p.x,abs(p.z)<.0001?.0001:p.z);
-        float pool=1.-smoothstep(2.88,2.98,r);
-        vec3 water=mix(vec3(.075,.17,.20),vec3(.22,.36,.35),.5+.5*sin(r*8.+.8*cos(a*6.)+.2*grain));
-        diffuseColor.rgb=mix(diffuseColor.rgb,water,pool*.9);
-        diffuseColor.rgb+=vec3(.20,.16,.23)*(1.-smoothstep(.03,.095,abs(r-3.15-.13*cos(8.*a))));
-      }else if(abs(p.x)>=19.99 || abs(p.z)>=15.99){
-        float u=abs(p.x)>=19.99?p.z:p.x;
-        float bay=abs(fract(u/7.+.5)-.5)*2.;
-        float arch=3.+3.8*sqrt(max(0.,1.-bay*bay));
-        float recess=smoothstep(.10,.22,arch-p.y)*smoothstep(.1,.65,p.y)*(1.-smoothstep(.78,.91,bay));
-        diffuseColor.rgb*=1.-.39*recess;
-        diffuseColor.rgb+=vec3(.055,.038,.071)*(1.-smoothstep(.07,.19,abs(p.y-arch)));
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.040,.099,.091),.54*smoothstep(.2,1.,sin(u*.61+sin(p.y*.84))+p.y*.09));
-      }else{
-        float strata=sin(p.y*10.+.65*sin(p.x*1.9+p.z*.7)+.32*grain);
-        diffuseColor.rgb*=.92+.12*feather(strata,-.55,.3)+.05*grain;
-      }
-    `,
-      );
+      .replace('#include <common>', '#include <common>\n' + workshop)
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint);
   };
-  const mesh = new T.InstancedMesh(new T.BoxGeometry(), mat, arena.boxes.length);
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, arena.boxes.length);
   const t = new T.Object3D();
-  arena.boxes.forEach(({ x, y, z, w, h, d, mat: kind }, i) => {
+  arena.boxes.forEach(({ x, y, z, w, h, d, mat }, i) => {
     t.position.set(x, y, z);
     t.scale.set(w, h, d);
     t.updateMatrix();
     mesh.setMatrixAt(i, t.matrix);
-    mesh.setColorAt(i, new T.Color(stoneColors[kind]));
+    mesh.setColorAt(i, new T.Color(finishes[mat]));
   });
   root.add(mesh);
 }
