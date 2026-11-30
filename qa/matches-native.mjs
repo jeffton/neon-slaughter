@@ -324,8 +324,8 @@ try {
   const teammate = filled.find(group => group.includes(exiting)).find(peer => peer !== exiting);
   await fixtureKill(exiting, teammate);
   await until('the soon-departing player has a nonzero score', () => score(exiting)[0] === 1);
-  for (const peer of peers.filter(peer => peer.socket).slice(-5)) await leave(peer, true);
-  await groups('hard transport loss removes five peers', rooms => rooms.length >= 2);
+  await Promise.all(peers.filter(peer => peer.socket).slice(-5).map(peer => leave(peer, true)));
+  await groups('simultaneous hard transport loss removes five peers', rooms => rooms.length >= 2);
   await joinWire('Runner 18');
   await groups('fresh session after hard transport loss', rooms => rooms.length >= 2);
   const latest = peers.at(-1);
