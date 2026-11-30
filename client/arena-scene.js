@@ -3,13 +3,17 @@ import { arenas } from '../shared/arena.js';
 import { buildArena, dispatchGeometry } from './art.js';
 import { finishArena } from './finish.js';
 import { buildNewArena } from './arena-art/index.js';
+import { attachArenaContact } from './arena-art/contact.js';
 
 const dispatchCamera = { x: -13, y: 4.6, z: 5.8, pitch: 0.06, yaw: -0.99 };
 
 async function createView(arena) {
   const root = new T.Group();
   root.name = arena.id;
-  if (arena.id !== 'dispatch') return { root, camera: buildNewArena(root, arena) };
+  if (arena.id !== 'dispatch') {
+    const camera = buildNewArena(root, arena);
+    return { root, camera, field: attachArenaContact(root, arena) };
+  }
 
   buildArena(root);
   const originalMaterials = new Set();
