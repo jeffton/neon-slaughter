@@ -36,8 +36,8 @@ def uniform(rgb, coords, style):
     paint(y < hem, pants)
     paint((y < hem) & (ax > (0.144 if marshal else 0.137)), inset)
     paint((y < hem) & (ax > 0.14) & (abs(z + 0.04) < 0.005), inset)
-    paint(jacket & (y < hem + 0.039), seam)
     paint(jacket, cloth)
+    paint(jacket & (y < hem + 0.027), seam)
     yoke = (1.375 if marshal else 1.280) + x * (0.24 if marshal else -0.43)
     paint(jacket & (y > yoke) & ~arm, inset)
     paint(jacket & (abs(y - yoke) < (0.011 if marshal else 0.020)) & ~arm, trim)
@@ -114,19 +114,8 @@ def deform(points, style, body):
         cuff = np.exp(-((y - 0.278) / 0.082) ** 4)
         q[:, 0] += (x - np.sign(x) * 0.106) * cuff * 0.25
         q[:, 2] += (z + 0.014) * cuff * 0.22
-    shape_boot(points, q, 0.128 if marshal else 0.119)
     q[:, 1] = np.maximum(-0.003, q[:, 1])
     return q
-
-
-def shape_boot(points, output, center):
-    x, y, z = points.T
-    inside = abs(x) - center
-    toe = np.clip((0.078 - y) / 0.04, 0, 1) * np.clip((z - 0.05) / 0.04, 0, 1)
-    round_edge = 0.153 - 5.5 * inside ** 2
-    output[:, 0] += np.sign(x) * inside * 0.25 * toe
-    output[:, 2] += (round_edge - z) * 0.88 * toe
-    output[:, 1] += 0.028 * toe * np.clip(y / 0.014, 0, 1)
 
 
 def fit_clothes(points, normals, style, body):

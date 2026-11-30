@@ -8,7 +8,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import distance_transform_edt
 
-from fighter_styles import FIGHTERS, dye_hair, fit_clothes, shape_boot, uniform
+from fighter_boots import cover_toes
+from fighter_styles import FIGHTERS, dye_hair, fit_clothes, uniform
 
 
 class Model:
@@ -223,10 +224,9 @@ def reshape(worker):
     vertices = worker.attribute(index)
     x, y, z = vertices.T
     sign = np.sign(x)
-    pants = (1 - ramp(y, 0.92, 1.04)) * ramp(abs(x), 0.006, 0.043)
+    pants = (1 - ramp(y, 0.92, 1.04)) * ramp(abs(x), 0.006, 0.043) * ramp(y, 0.19, 0.27)
     x += (x - sign * 0.11) * pants * (0.34 + 0.34 * (1 - ramp(y, 0.25, 0.62)))
     z += (z + 0.036) * pants * 0.19
-    shape_boot(vertices.copy(), vertices, 0.128)
     y[:] = np.maximum(-0.003, y)
     chest = ramp(y, 1.05, 1.15) * (1 - ramp(y, 1.37, 1.52)) * (1 - ramp(abs(x), 0.15, 0.27))
     z -= np.sign(z) * chest * 0.008
@@ -287,6 +287,7 @@ def bake_human(base, output, style):
             index = attributes['POSITION']
             fit_clothes(worker.attribute(index), worker.attribute(attributes['NORMAL']), style, i == 2)
             update_bounds(worker, index)
+    cover_toes(worker, style)
     hair_index = hair.doc['meshes'][0]['primitives'][0]['attributes']['POSITION']
     vertices = hair.attribute(hair_index)
     if style == 'marshal':
