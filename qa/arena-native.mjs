@@ -18,7 +18,7 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results/arenas'));
 const dist = resolve(process.env.QA_DIST ?? join(output, 'dist'));
 const viewport = { width: 390, height: 640 };
-const selection = [0, 0, 0.99, 0];
+const selection = [0, 0, 0.99, 0, 0.99];
 const game = new Game({ random: () => selection.shift() });
 const summary = { maps: [], screenshots: [], verifiedKills: [] };
 const clients = [];
@@ -27,6 +27,12 @@ let browser, app, stage = 'build';
 
 const score = p => [p.kills, p.deaths];
 const actor = (state, id) => state.players.find(p => p.id === id);
+
+function advanceEmptyRoom() {
+  assert.equal(game.players.size, 0);
+  assert.equal(game.arenaStartedAt, null);
+  for (let i = 0; i < ARENA_DURATION_TICKS * 2; i++) game.step();
+}
 
 async function origin() {
   const join = game.join.bind(game);
@@ -207,11 +213,20 @@ async function rotateAfterDeadline(a, b, lane) {
 async function run() {
   const url = await origin();
   const [a, b] = await Promise.all([phone(url, 'attacker'), phone(url, 'peer')]);
-  stage = 'first browser joins isolated match';
+  stage = 'first browser joins after ten simulated minutes with no players';
+  advanceEmptyRoom();
   await a.go();
-  summary.initialSolo = await solo(a);
+  const startedAt = game.arenaStartedAt;
+  assert.ok(startedAt >= 2 * ARENA_DURATION_TICKS);
+  assert.equal(a.last.arenaId, 'dispatch');
+  assert.equal(a.last.arenaEpoch, 1);
+  summary.initialSolo = { ...await solo(a), startedAt };
+  const firstLife = a.player().life;
   await b.go();
   await peers(a, b);
+  assert.equal(game.arenaStartedAt, startedAt);
+  assert.equal(a.player().life, firstLife);
+  assert.equal(b.last.arenaEpoch, 1);
   const visited = new Set();
   while (!visited.has(a.last.arenaId)) {
     const arena = arenaById(a.last.arenaId);
@@ -235,6 +250,8 @@ async function run() {
     record.pickup = await pickup(b, arena);
     const lane = fightLane(arena);
     record.duel = await ordinaryKill(a, b, lane);
+    assert.equal(a.last.arenaEpoch, record.epoch);
+    assert.ok(record.duel.tick < game.arenaStartedAt + ARENA_DURATION_TICKS);
     stage = `${arena.id}: five-minute arm then next real kill`;
     record.rotation = await rotateAfterDeadline(a, b, lane);
     assert.deepEqual([a.id, b.id], ids, 'rotation does not reconnect either client');
@@ -245,6 +262,25 @@ async function run() {
   }
   assert.deepEqual([...visited].sort(), arenas.map(a => a.id).sort());
   assert.equal(summary.maps.length, 3);
+
+  stage = 'last peer leaves, clock stays unset, first reconnect draws a fresh map';
+  const last = a.last;
+  await Promise.all([a.page.goto(url), b.page.goto(url)]);
+  await until('both playing sockets close', () => game.players.size === 0);
+  advanceEmptyRoom();
+  await b.go();
+  assert.equal(b.last.arenaId, 'prism');
+  assert.equal(b.last.arenaEpoch, last.arenaEpoch + 1);
+  assert.ok(game.arenaStartedAt >= last.tick + 2 * ARENA_DURATION_TICKS);
+  assert.deepEqual(score(b.player()), [0, 0]);
+  await solo(b);
+  await a.go();
+  await peers(a, b);
+  const early = await ordinaryKill(a, b, fightLane(arenaById('prism')));
+  assert.equal(early.epoch, last.arenaEpoch + 1);
+  assert.equal(a.last.arenaEpoch, early.epoch);
+  assert.equal(selection.length, 0);
+  summary.reopened = { startedAt: game.arenaStartedAt, early };
 }
 
 try {

@@ -102,9 +102,17 @@ export function attachTransport(server, game, { now = () => performance.now() } 
     return true;
   }
 
+  function departed(socket, peer, at) {
+    if (socket.readyState === WebSocket.OPEN) return expire(socket, peer, at);
+    leave(socket, peer);
+    return true;
+  }
+
   server.on('upgrade', upgrade);
   wss.on('connection', (socket) => {
     socket.on('error', () => socket.terminate());
+    const at = now();
+    for (const [other, peer] of peers) departed(other, peer, at);
     if (peers.size >= MATCH_SEATS) {
       socket.close(1013, 'Arena full');
       return;
@@ -113,7 +121,7 @@ export function attachTransport(server, game, { now = () => performance.now() } 
     game.join(id);
     const { life, yaw, pitch, ack } = game.players.get(id);
     const peer = {
-      id, life, dead: false, aim: { yaw, pitch }, activeAt: now(),
+      id, life, dead: false, aim: { yaw, pitch }, activeAt: at,
       pending: null, seq: ack, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
     };
     peers.set(socket, peer);
@@ -152,7 +160,7 @@ export function attachTransport(server, game, { now = () => performance.now() } 
   function tick() {
     const at = now();
     for (const [socket, peer] of peers) {
-      if (socket.readyState !== WebSocket.OPEN || expire(socket, peer, at)) continue;
+      if (departed(socket, peer, at)) continue;
       if (peer.controlPong !== null && !socket.bufferedAmount) {
         socket.pong(peer.controlPong);
         peer.controlPong = null;

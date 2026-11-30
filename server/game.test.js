@@ -243,25 +243,62 @@ test('default solo bots contest pickups, navigate cover and reach the player', (
   assert.ok(['fan', 'lance', 'orb'].every(weapon => collected.has(weapon)));
 });
 
-test('all maps can start a match; the five-minute gate waits for the next death, not an earlier corpse', () => {
-  for (let i = 0; i < arenas.length; i++) {
-    const state = new Game({ random: () => (i + 0.5) / arenas.length }).snapshot();
-    assert.equal(state.arenaId, arenas[i].id);
-    assert.equal(state.arenaEpoch, 1);
+test('only admission to an empty room draws a starting map and starts a clock', () => {
+  const draws = arenas.map((_, i) => (i + 0.5) / arenas.length);
+  const game = new Game({ random: () => draws.shift() });
+  assert.equal(draws.length, arenas.length);
+  for (const [i, arena] of arenas.entries()) {
+    advance(game, ARENA_DURATION_TICKS + 15);
+    assert.equal(game.arenaStartedAt, null);
+    game.join('first');
+    const start = game.tick;
+    assert.equal(game.arenaStartedAt, start);
+    assert.equal(game.arena, arena);
+    assert.equal(game.arenaEpoch, i + 1);
+    assert.equal(game.brains.size, 2);
+
+    const first = player(game, 'first');
+    first.hp = 45;
+    first.kills = 3;
+    first.weapon = 'lance';
+    game.pads[0].active = false;
+    game.pads[0].readyAt = start + 100;
+    advance(game, 5);
+    game.join('late');
+    assert.equal(game.arenaStartedAt, start);
+    assert.equal(game.arenaEpoch, i + 1);
+    assert.equal(game.brains.size, 0);
+    assert.ok(game.pads.every(p => arena.pads.some(old => old.id === p.id)));
+    const remaining = player(game, 'first');
+    assert.deepEqual([remaining.life, remaining.hp, remaining.kills, remaining.weapon], [first.life, 45, 3, 'lance']);
+    assert.equal(game.pads[0].active, false);
+    game.leave('late');
+    assert.equal(game.arenaStartedAt, start);
+    game.leave('first');
+    assert.equal(game.players.size, 0);
+    assert.equal(game.brains.size, 0);
+    assert.equal(game.arenaStartedAt, null);
   }
+  assert.equal(draws.length, 0);
+});
+
+test('five minutes start on the first join after a long idle and a pre-dead player cannot trigger rotation', () => {
   const game = new Game({ bots: 0, random: () => 0 });
   assert.equal(ARENA_DURATION_TICKS * DT, 300);
-  advance(game, ARENA_DURATION_TICKS - 2);
+  advance(game, ARENA_DURATION_TICKS * 2);
   game.join('a');
+  const start = game.tick;
+  advance(game, ARENA_DURATION_TICKS - 2);
   game.join('b');
   Object.assign(player(game, 'a'), pose(0, 10));
   Object.assign(player(game, 'b'), pose(0, 8), { hp: 1 });
   input(game, 'a', 1, { firePressed: true });
   const tooEarly = game.step();
+  assert.equal(tooEarly.tick, start + ARENA_DURATION_TICKS - 1);
   assert.equal(tooEarly.players[1].hp, 0);
   assert.equal(tooEarly.arenaEpoch, 1);
   const threshold = game.step();
-  assert.equal(threshold.time, 300);
+  assert.equal(threshold.tick, start + ARENA_DURATION_TICKS);
   assert.equal(threshold.arenaEpoch, 1);
   advance(game, DEATH_TICKS);
   assert.equal(game.arenaEpoch, 1);
@@ -277,6 +314,28 @@ test('all maps can start a match; the five-minute gate waits for the next death,
   assert.deepEqual(rotated.shots, []);
   player(game, 'b').y = -9;
   assert.equal(game.step().arenaEpoch, 2, 'new arena gets a full five minutes');
+});
+
+test('a last departure cancels a pending death rotation and the next first human gets a clean world', () => {
+  const draws = [0, 0.99];
+  const game = new Game({ bots: 1, random: () => draws.shift() });
+  game.join('a');
+  const oldLife = player(game, 'a').life;
+  const oldBrain = game.brains.get('bot:0');
+  game.tick += ARENA_DURATION_TICKS;
+  assert.equal(game.arenaEpoch, 1);
+  game.damage(player(game, 'bot:0'), 100, 'a');
+  assert.equal(game.rotationPending, true);
+  game.leave('a');
+  assert.equal(game.step().arenaEpoch, 1);
+  game.join('b');
+  const fresh = game.snapshot();
+  assert.equal(fresh.arenaId, 'prism');
+  assert.equal(fresh.arenaEpoch, 2);
+  assert.ok(fresh.players.every(p => p.life > oldLife && p.kills === 0 && p.deaths === 0 && p.hp === 100));
+  assert.ok(fresh.pickups.every(pad => pad.active));
+  assert.notEqual(game.brains.get('bot:0'), oldBrain);
+  assert.deepEqual([fresh.shots, fresh.projectiles, game.history], [[], [], []]);
 });
 
 test('a bot death rotates atomically and clears the outgoing world, preserving scores and session state', () => {

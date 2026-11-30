@@ -94,9 +94,9 @@ export class Game {
   constructor({ bots = 2, arena, random = Math.random } = {}) {
     this.arenas = arena ? [arena] : arenas;
     this.random = random;
-    this.arena = this.pickArena(this.arenas);
-    this.arenaEpoch = 1;
-    this.arenaStartedAt = 0;
+    this.arena = this.arenas[0];
+    this.arenaEpoch = 0;
+    this.arenaStartedAt = null;
     this.rotationPending = false;
     this.botCount = bots;
     this.tick = 0;
@@ -121,8 +121,8 @@ export class Game {
     return this.arena.pads.map(p => ({ ...p, active: true, readyAt: 0 }));
   }
 
-  rotateArena() {
-    this.arena = this.pickArena(this.arenas.filter(arena => arena !== this.arena));
+  startArena(arena) {
+    this.arena = arena;
     this.arenaEpoch++;
     this.arenaStartedAt = this.tick;
     this.rotationPending = false;
@@ -131,6 +131,10 @@ export class Game {
     this.shots = [];
     this.projectiles = [];
     this.spawnIndex = 0;
+  }
+
+  rotateArena() {
+    this.startArena(this.pickArena(this.arenas.filter(arena => arena !== this.arena)));
     const spawns = freshSpawnPoints(this.arena, this.players.size);
     let index = 0;
     for (const p of this.players.values()) {
@@ -142,6 +146,7 @@ export class Game {
 
   join(id) {
     if (this.players.has(id)) return;
+    if (!this.inputs.size) this.startArena(this.pickArena(this.arenas));
     this.add(id, false);
     this.syncBots();
   }
@@ -149,6 +154,10 @@ export class Game {
   leave(id) {
     this.remove(id);
     this.syncBots();
+    if (!this.inputs.size) {
+      this.arenaStartedAt = null;
+      this.rotationPending = false;
+    }
   }
 
   chooseLook() {
@@ -258,7 +267,8 @@ export class Game {
     p.respawnAt = this.tick + DEATH_TICKS;
     p.vy = 0;
     this.clearInput(p);
-    this.rotationPending = this.arenas.length > 1 && this.tick - this.arenaStartedAt >= ARENA_DURATION_TICKS;
+    this.rotationPending = this.arenaStartedAt !== null && this.arenas.length > 1
+      && this.tick - this.arenaStartedAt >= ARENA_DURATION_TICKS;
     return true;
   }
 

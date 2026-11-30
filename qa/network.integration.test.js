@@ -165,6 +165,33 @@ test('client stops reconnecting on inactivity and explicit rejoin starts a new s
   assert.ok(rejoined.sample().shots.every(shot => shot.player !== newId));
 });
 
+test('a join arriving exactly as the last peer expires starts a new map and clock', async (t) => {
+  let now = 0;
+  const draws = [0, 0.99];
+  const game = new Game({ random: () => draws.shift() });
+  const app = createArcServer({ game, transport: { now: () => now } });
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const previous = await connect(t, endpoint);
+  const expired = once(previous.socket, 'close');
+  game.tick += ARENA_DURATION_TICKS;
+  let joinedAt;
+  app.server.prependOnceListener('upgrade', () => {
+    now = 60_000;
+    joinedAt = game.tick;
+  });
+  const fresh = await connect(t, endpoint);
+  assert.equal((await expired)[0], 4001);
+  assert.equal(fresh.state.arenaId, 'prism');
+  assert.equal(fresh.state.arenaEpoch, previous.state.arenaEpoch + 1);
+  assert.equal(game.arenaStartedAt, joinedAt);
+  assert.ok(!playerIn(fresh.state, previous.id));
+  assert.equal(fresh.state.players.filter(p => p.bot).length, 2);
+  assert.deepEqual([fresh.player.kills, fresh.player.deaths], [0, 0]);
+});
+
 test('watchdog gives a queued AFK close priority but reconnects when no close arrives', async (t) => {
   let watchdog;
   let ws;
