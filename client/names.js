@@ -1,8 +1,25 @@
-import { generateName, normalizeName } from '../shared/names.js';
+import { generateName, NAME_LENGTH, normalizeName } from '../shared/names.js';
+
+function storedName(value) {
+  try {
+    if (value === undefined) return localStorage.getItem('player-name');
+    localStorage.setItem('player-name', value);
+  } catch (error) {
+    if (error.name !== 'SecurityError' && error.name !== 'QuotaExceededError') throw error;
+    console.warn('Could not access the saved player name.', error);
+  }
+}
 
 export function initNameField() {
   const input = document.querySelector('#player-name');
-  input.value = normalizeName(localStorage.getItem('player-name') || '') || generateName();
+  input.value = normalizeName(storedName() || '') || generateName();
+  function limitInput(event) {
+    if (event.isComposing) return;
+    const characters = Array.from(input.value);
+    if (characters.length > NAME_LENGTH) input.value = characters.slice(0, NAME_LENGTH).join('');
+  }
+  input.addEventListener('input', limitInput);
+  input.addEventListener('compositionend', limitInput);
   input.disabled = false;
 }
 
@@ -10,7 +27,7 @@ export function playerName() {
   const input = document.querySelector('#player-name');
   const name = normalizeName(input.value) || generateName();
   input.value = name;
-  localStorage.setItem('player-name', name);
+  storedName(name);
   return name;
 }
 
