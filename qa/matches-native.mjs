@@ -46,15 +46,15 @@ async function phone(name, cold = false) {
   await session.detach();
   if (cold) {
     const art = Promise.withResolvers();
-    const requested = Promise.withResolvers();
     await client.page.route('**/assets/*.glb', async route => {
-      requested.resolve();
       await art.promise;
       await route.continue();
     });
     try {
-      await client.page.goto(origin, { waitUntil: 'commit' });
-      await requested.promise;
+      await Promise.all([
+        client.page.waitForRequest('**/assets/*.glb'),
+        client.page.goto(origin, { waitUntil: 'commit' }),
+      ]);
       const input = client.page.locator('#player-name');
       await input.fill(name);
       assert.ok(await client.page.locator('#start').isDisabled(), 'name editable while fighter models load');
