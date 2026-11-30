@@ -96,6 +96,7 @@ export function vaultSurfaces(root, arena) {
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint);
   };
   const mesh = new T.InstancedMesh(new T.BoxGeometry(), material, arena.boxes.length);
+  mesh.userData.arenaContact = true;
   const t = new T.Object3D();
   arena.boxes.forEach(({ x, y, z, w, h, d, mat }, i) => {
     t.position.set(x, y, z);
