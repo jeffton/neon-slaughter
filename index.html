@@ -26,6 +26,7 @@
           <div><strong id="deaths">0</strong><span>Deaths</span></div>
         </div>
       </header>
+      <div id="scoreboard" hidden aria-label="Scoreboard"></div>
       <div id="crosshair"></div>
       <div id="notice"></div>
       <footer>
@@ -42,6 +43,7 @@
     <div id="overlay">
       <div class="intro">
         <h1>NEON <br /><em>SLAUGHTER</em></h1>
+        <label class="name-option">Player name<input id="player-name" type="text" autocomplete="nickname" spellcheck="false" /></label>
         <label class="invert-option"><input id="invert-y" type="checkbox" /> Invert Y</label>
         <button id="start" disabled>LOADING</button>
         <p id="startup-error" role="alert" hidden></p>
