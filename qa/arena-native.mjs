@@ -17,6 +17,7 @@ import { captureViewpoints } from './arena-viewpoints.mjs';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = resolve(process.env.QA_OUTPUT ?? join(root, 'test-results/arenas'));
 const dist = resolve(process.env.QA_DIST ?? join(output, 'dist'));
+const gameplayOnly = process.env.QA_GAMEPLAY_ONLY === '1';
 const viewport = { width: 390, height: 640 };
 const selection = [0, 0, 0.99, 0, 0.99];
 const game = new Game({ random: () => selection.shift() });
@@ -58,7 +59,7 @@ async function origin() {
 async function phone(url, name) {
   const client = await openClient(browser, url, name, viewport, { mobile: true, direct: true });
   clients.push(client);
-  await client.page.addInitScript(installDrawProbe);
+  if (!gameplayOnly) await client.page.addInitScript(installDrawProbe);
   const session = await client.context.newCDPSession(client.page);
   await session.send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await session.detach();
@@ -92,15 +93,28 @@ async function solo(client) {
 
 async function swapPeer(a, b) {
   const previous = b.id;
-  const cut = sockets.get(previous);
-  cut.destroy();
-  const soloState = await until('desktop sees the peer leave and solo bots fill in', () =>
-    a.last.players.filter(p => p.bot).length === 2 && a.last);
+  const { arenaId, arenaEpoch, roomId } = a.last;
+  const startedAt = game.arenaStartedAt;
+  const survivor = a.player();
+  const snapshotIndex = a.snapshots.length;
+  sockets.get(previous).destroy();
+  const soloState = await until('remaining client sees the peer leave and solo bots fill in', () =>
+    a.snapshots.slice(snapshotIndex).find(state => state.players.filter(p => p.bot).length === 2));
   await until('same page reconnects on current arena with a fresh ID', () => b.id !== previous && b.player());
   await peers(a, b);
+  assert.deepEqual([b.last.arenaId, b.last.arenaEpoch, b.last.roomId], [arenaId, arenaEpoch, roomId]);
+  assert.equal(game.arenaStartedAt, startedAt);
+  assert.equal(a.player().life, survivor.life);
+  assert.deepEqual(score(a.player()), score(survivor));
   assert.deepEqual(score(b.player()), [0, 0]);
   assert.ok(!a.player(previous));
-  return { previous, replacement: b.id, arenaId: b.last.arenaId, botIds: soloState.players.filter(p => p.bot).map(p => p.id) };
+  return { previous, replacement: b.id, arenaId, botIds: soloState.players.filter(p => p.bot).map(p => p.id) };
+}
+
+async function playFromTitle(client) {
+  const previous = client.id;
+  await client.page.locator('#start').click();
+  await until('native Play joins with a fresh ID', () => client.id !== previous && client.player());
 }
 
 async function pickup(client, arena) {
@@ -201,14 +215,19 @@ async function rotateAfterDeadline(a, b, lane) {
   assert.equal(b.snapshots.find(s => s.arenaEpoch === epoch).tick, kill.tick);
   assert.equal(next.shots.length, 0);
   assert.equal(next.projectiles.length, 0);
-  for (const c of [a, b]) {
+  const inputAcks = await Promise.all([a, b].map(async c => {
     const p = actor(next, c.id), old = actor(before, c.id);
     assert.ok(p.life > old.life && p.ack >= old.ack);
     assert.deepEqual(score(p), c === a ? [old.kills + 1, old.deaths] : [old.kills, old.deaths + 1]);
     assert.equal(p.hp, 100);
-    await until('browser drives the new epoch without reconnect', () => c.inputs.at(-1)?.arenaEpoch === epoch && c.player().ack > p.ack);
-  }
-  return { armedAtTick: start, kill, nextEpoch: epoch, nextArena: a.last.arenaId, firstSnapshotTick: next.tick };
+    const ack = await until(`${c.name}: browser drives the new epoch without reconnect`, () => {
+      const input = c.inputs.find(i => i.arenaEpoch === epoch && i.roomId === next.roomId && i.seq > p.ack);
+      if (!input) return;
+      return c.snapshots.find(s => s.arenaEpoch === epoch && actor(s, c.id)?.ack >= input.seq);
+    }, 30_000);
+    return { client: c.name, ticksAfterRotation: ack.tick - next.tick };
+  }));
+  return { armedAtTick: start, kill, nextEpoch: epoch, nextArena: a.last.arenaId, firstSnapshotTick: next.tick, inputAcks };
 }
 
 async function run() {
@@ -222,6 +241,7 @@ async function run() {
   assert.equal(a.last.arenaId, 'dispatch');
   assert.equal(a.last.arenaEpoch, 1);
   summary.initialSolo = { ...await solo(a), startedAt };
+  if (!gameplayOnly) await pic(a, 'dispatch-solo');
   const firstLife = a.player().life;
   await b.go();
   await peers(a, b);
@@ -232,20 +252,26 @@ async function run() {
   while (!visited.has(a.last.arenaId)) {
     const arena = arenaById(a.last.arenaId);
     visited.add(arena.id);
-    await b.page.goto(url);
-    const bots = await solo(a);
-    await pic(a, `${arena.id}-solo`);
-    await b.page.locator('#start').click();
-    await peers(a, b);
+    stage = `${arena.id}: solo bots and peer admission`;
+    let bots = summary.initialSolo;
+    if (visited.size > 1) {
+      await b.page.keyboard.press('Escape');
+      bots = await solo(a);
+      if (!gameplayOnly) await pic(a, `${arena.id}-solo`);
+      await playFromTitle(b);
+      await peers(a, b);
+    }
     const record = { id: arena.id, bots, epoch: a.last.arenaEpoch, collisionBoxes: arena.boxes.length,
       spawnPoints: arena.spawns.length, navNodes: arena.navNodes.length, navLinks: arena.navNodes.reduce((n, p) => n + p.links.length, 0) / 2,
       pickupPads: arena.pads.map(p => p.id), actors: a.last.players.map(p => p.id) };
     summary.maps.push(record);
-    stage = `${arena.id}: native screenshot and rendering load`;
-    await pic(a, `${arena.id}-duel`);
-    record.headlessSoftware = await measureDraws(a.page);
-    stage = `${arena.id}: gameplay eye-level art views`;
-    record.viewpoints = await captureViewpoints(game, arena, a, b, pic);
+    if (!gameplayOnly) {
+      stage = `${arena.id}: native screenshot and rendering load`;
+      await pic(a, `${arena.id}-duel`);
+      record.headlessSoftware = await measureDraws(a.page);
+      stage = `${arena.id}: gameplay eye-level art views`;
+      record.viewpoints = await captureViewpoints(game, arena, a, b, pic);
+    }
     const ids = [a.id, b.id];
     stage = `${arena.id}: pickup, kill, score, held-stick respawn`;
     record.pickup = await pickup(b, arena);
@@ -266,16 +292,17 @@ async function run() {
 
   stage = 'last peer leaves, clock stays unset, first reconnect draws a fresh map';
   const last = a.last;
-  await Promise.all([a.page.goto(url), b.page.goto(url)]);
+  await Promise.all([a.page.keyboard.press('Escape'), b.page.keyboard.press('Escape')]);
   await until('both playing sockets close', () => game.players.size === 0);
+  const emptyAt = app.matches.tick;
   advanceEmptyRoom();
-  await b.go();
+  await playFromTitle(b);
   assert.equal(b.last.arenaId, 'prism');
   assert.equal(b.last.arenaEpoch, last.arenaEpoch + 1);
-  assert.ok(game.arenaStartedAt >= last.tick + 2 * ARENA_DURATION_TICKS);
+  assert.ok(game.arenaStartedAt >= emptyAt + 2 * ARENA_DURATION_TICKS);
   assert.deepEqual(score(b.player()), [0, 0]);
   await solo(b);
-  await a.go();
+  await playFromTitle(a);
   await peers(a, b);
   const early = await ordinaryKill(a, b, fightLane(arenaById('prism')));
   assert.equal(early.epoch, last.arenaEpoch + 1);

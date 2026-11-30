@@ -55,9 +55,9 @@ async function openPair(arena, camera, layout) {
   const locations = views(arena, ...camera);
   const actors = [undefined, undefined];
   const join = game.join.bind(game);
-  game.join = id => {
+  game.join = (id, name) => {
     const role = game.players.has(actors[0]) ? 1 : 0;
-    join(id);
+    join(id, name);
     actors[role] = id;
     Object.assign(game.players.get(id), locations[role]);
   };
@@ -70,8 +70,8 @@ async function openPair(arena, camera, layout) {
   try {
     for (const name of ['camera', 'opponent']) {
       const actor = name === 'camera'
-        ? await openClient(browser, origin, name, viewport, { mobile: layout.mobile })
-        : await openClient(browser, origin, name, layouts.portrait, { mobile: true });
+        ? await openClient(browser, origin, name, viewport, { mobile: layout.mobile, direct: true })
+        : await openClient(browser, origin, name, layouts.portrait, { mobile: true, direct: true });
       clients.push(actor);
       await actor.page.addInitScript(installDrawProbe);
       const cdp = await actor.context.newCDPSession(actor.page);
