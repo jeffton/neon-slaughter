@@ -1,4 +1,5 @@
 import { arenas } from '../shared/arena.js';
+import { FIGHTERS } from '../shared/fighters.js';
 import { DT, EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_RADIUS, coverDistance, move, rayBox, standable } from '../shared/motion.js';
 import { DEATH_TICKS } from '../shared/death.js';
 import { direction, STARTER, WEAPONS } from '../shared/weapons.js';
@@ -86,8 +87,8 @@ function freshSpawnPoints(arena, count) {
   }
   return selected;
 }
-const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt }) =>
-  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, life, ack, ackTick, vy, grounded, respawnAt });
+const serialize = ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, life, ack, ackTick, vy, grounded, respawnAt }) =>
+  ({ id, x, y, z, yaw, pitch, hp, kills, deaths, weapon, bot, look, life, ack, ackTick, vy, grounded, respawnAt });
 
 export class Game {
   constructor({ bots = 2, arena, random = Math.random } = {}) {
@@ -102,6 +103,7 @@ export class Game {
     this.players = new Map();
     this.inputs = new Map();
     this.brains = new Map();
+    this.nextLook = 0;
     this.pads = this.freshPads();
     this.history = [];
     this.shots = [];
@@ -149,8 +151,18 @@ export class Game {
     this.syncBots();
   }
 
+  chooseLook() {
+    const counts = FIGHTERS.map(() => 0);
+    for (const player of this.players.values()) if (!player.bot) counts[player.look]++;
+    const minimum = Math.min(...counts);
+    while (counts[this.nextLook] !== minimum) this.nextLook = (this.nextLook + 1) % counts.length;
+    const look = this.nextLook;
+    this.nextLook = (look + 1) % counts.length;
+    return look;
+  }
+
   add(id, bot) {
-    const p = { id, kills: 0, deaths: 0, ack: 0, bot };
+    const p = { id, kills: 0, deaths: 0, ack: 0, bot, look: bot ? undefined : this.chooseLook() };
     this.spawn(p);
     this.players.set(id, p);
     if (!bot) this.inputs.set(id, { current: neutral(p.yaw), pending: null, lastTick: -Infinity, rewindTicks: 0 });

@@ -5,6 +5,7 @@ import { coverDistance, DT, EYE_HEIGHT, move, PLAYER_HEIGHT, PLAYER_RADIUS, stan
 import { botBrain, botInput } from './bots.js';
 import { ARENA_DURATION_TICKS, Game } from './game.js';
 import { DEATH_TICKS } from '../shared/death.js';
+import { FIGHTERS } from '../shared/fighters.js';
 
 const box = (x, y, z, w, h, d) => ({ x, y, z, w, h, d });
 const floor = box(0, -1, 0, 100, 2, 100);
@@ -16,6 +17,22 @@ const fixture = (opts = {}, bots = 0) => new Game({ bots, arena: { id: 'dispatch
 const player = (g, id) => g.players.get(id);
 const input = (g, id, seq, opts) => g.input(id, { seq, life: player(g, id).life, arenaEpoch: g.arenaEpoch, ...controls(opts) });
 const advance = (g, ticks) => { for (let i = 0; i < ticks; i++) g.step(); };
+
+test('human looks remain distinct across joins, departures, deaths and arena rotation', () => {
+  const game = new Game();
+  const ids = FIGHTERS.map((_, i) => `human:${i}`);
+  ids.forEach(id => game.join(id));
+  const looks = () => game.snapshot().players.filter(p => !p.bot).map(p => p.look);
+  const original = looks();
+  assert.equal(new Set(original).size, FIGHTERS.length);
+  game.damage(player(game, ids[0]), 100, ids[1]);
+  advance(game, DEATH_TICKS);
+  game.rotateArena();
+  assert.deepEqual(looks(), original);
+  game.leave(ids[0]);
+  game.join('newcomer');
+  assert.equal(player(game, 'newcomer').look, original[0]);
+});
 
 function duel(opts) {
   const g = fixture(opts);
