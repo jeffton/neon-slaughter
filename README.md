@@ -12,7 +12,7 @@ HOST=127.0.0.1 PORT=3218 npm start
 
 Open `http://localhost:3218`. For client development, leave the server running and run `npm run dev` in another terminal. `npm test` runs the Node suite. Public play uses HTTPS and same-origin WebSockets.
 
-The shared VPS runs the arena simulation with 64 player seats. Measured p99 simulation ticks were 12.03 ms at 64 players and 22.9 ms at 72, against a 16.67 ms tick budget. The client retries at staggered intervals when the arena is full.
+Matches run independently with up to eight players per arena. The server splits and merges matches as people join and leave. Bots accompany the only player online; an empty server does not advance the simulation.
 
 ## Controls
 

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { extname, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Game } from './game.js';
+import { Matches } from './rooms.js';
 import { attachTransport } from './transport.js';
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url));
@@ -65,9 +66,11 @@ export function createArcServer({ game = new Game(), dist = DIST, transport } = 
       else response.writeHead(500).end();
     });
   });
-  const sockets = attachTransport(server, game, transport);
+  const matches = new Matches({ firstGame: game, createGame: () => new Game() });
+  const sockets = attachTransport(server, matches, transport);
   return {
     server,
+    matches,
     async close() {
       await sockets.close();
       if (server.listening) await new Promise((resolve, reject) => {

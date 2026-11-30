@@ -1,10 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { WebSocket, WebSocketServer } from 'ws';
+import { generateName, normalizeName } from '../shared/names.js';
 import { INACTIVE_CLOSE, INACTIVE_MS } from '../shared/session.js';
 import { WALK_DEAD_ZONE } from '../shared/motion.js';
 
-const MATCH_SEATS = 64;
 const INPUT_HZ = 60;
 const BUFFER_SECONDS = 0.25;
 const SNAPSHOT_EVERY = 2;
@@ -29,6 +29,7 @@ function decode(data, binary) {
     const value = JSON.parse(data.toString());
     if (value?.t === 'ping' && Number.isSafeInteger(value.n)) return value;
     if (value?.t !== 'input' || !Number.isSafeInteger(value.seq) || value.seq < 0 ||
+        !Number.isSafeInteger(value.roomId) || value.roomId < 1 ||
         !Number.isSafeInteger(value.arenaEpoch) || value.arenaEpoch < 1 ||
         !Number.isSafeInteger(value.life) || value.life < 0 ||
         ![value.yaw, value.pitch, value.x, value.z].every(Number.isFinite) ||
@@ -39,7 +40,8 @@ function decode(data, binary) {
     const magnitude = Math.hypot(x, z);
     const scale = Math.max(1, magnitude);
     return {
-      t: 'input', seq: value.seq, life: value.life, arenaEpoch: value.arenaEpoch, yaw: value.yaw % (2 * Math.PI),
+      t: 'input', seq: value.seq, life: value.life, roomId: value.roomId, arenaEpoch: value.arenaEpoch,
+      yaw: value.yaw % (2 * Math.PI),
       pitch: Math.max(-Math.PI / 2, Math.min(Math.PI / 2, value.pitch)),
       x: magnitude > WALK_DEAD_ZONE ? x / scale : 0,
       z: magnitude > WALK_DEAD_ZONE ? z / scale : 0, jump: value.jump, fire: value.fire, firePressed: value.firePressed === true,
@@ -51,7 +53,7 @@ function decode(data, binary) {
 }
 
 function acceptsUpgrade(request) {
-  if (request.url !== '/socket') return false;
+  if (request.url.split('?', 1)[0] !== '/socket') return false;
   const origin = request.headers.origin;
   if (!origin) return true;
   try {
@@ -76,7 +78,7 @@ function ping(socket, peer) {
   socket.ping(token);
 }
 
-export function attachTransport(server, game, { now = () => performance.now() } = {}) {
+export function attachTransport(server, matches, { now = () => performance.now() } = {}) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PACKET_BYTES, autoPong: false });
   const peers = new Map();
   let previous = performance.now();
@@ -88,11 +90,13 @@ export function attachTransport(server, game, { now = () => performance.now() } 
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
       return;
     }
-    wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws));
+    const url = new URL(request.url, 'http://localhost');
+    const name = normalizeName(url.searchParams.get('name') ?? '') || generateName();
+    wss.handleUpgrade(request, socket, head, (ws) => wss.emit('connection', ws, name));
   }
 
   function leave(socket, peer) {
-    if (peers.delete(socket)) game.leave(peer.id);
+    if (peers.delete(socket)) matches.leave(peer.id);
   }
 
   function expire(socket, peer, at) {
@@ -108,28 +112,43 @@ export function attachTransport(server, game, { now = () => performance.now() } 
     return true;
   }
 
+  function syncPeer(peer) {
+    const game = matches.byPlayer.get(peer.id);
+    const { membership, life, respawnAt, yaw, pitch } = game.players.get(peer.id);
+    const dead = Boolean(respawnAt);
+    if (game !== peer.game || membership !== peer.membership || life !== peer.life || dead !== peer.dead) {
+      peer.game = game;
+      peer.membership = membership;
+      peer.pending = null;
+      peer.fire = false;
+      peer.life = life;
+      peer.dead = dead;
+      peer.aim = { yaw, pitch };
+    }
+    return game;
+  }
+
   server.on('upgrade', upgrade);
-  wss.on('connection', (socket) => {
+  wss.on('connection', (socket, name) => {
     socket.on('error', () => socket.terminate());
     const at = now();
     for (const [other, peer] of peers) departed(other, peer, at);
-    if (peers.size >= MATCH_SEATS) {
-      socket.close(1013, 'Arena full');
-      return;
+    if (!peers.size) {
+      previous = performance.now();
+      accumulator = 0;
     }
     const id = randomUUID();
-    game.join(id);
-    const { life, yaw, pitch, ack } = game.players.get(id);
+    matches.join(id, name);
     const peer = {
-      id, life, dead: false, aim: { yaw, pitch }, activeAt: at,
-      pending: null, seq: ack, seenPong: performance.now(), fire: false, pong: null, controlPong: null,
+      id, activeAt: at, seq: 0, seenPong: performance.now(), pong: null, controlPong: null,
     };
+    syncPeer(peer);
     peers.set(socket, peer);
     socket.on('ping', (payload) => { peer.controlPong = payload; });
     socket.on('pong', (token) => {
-      if (!peer.challenge?.token.equals(token)) return;
+      if (!peers.has(socket) || !peer.challenge?.token.equals(token)) return;
       peer.seenPong = performance.now();
-      game.setLatency(peer.id, peer.seenPong - peer.challenge.at);
+      syncPeer(peer).setLatency(peer.id, peer.seenPong - peer.challenge.at);
       peer.challenge = undefined;
     });
     socket.on('close', () => leave(socket, peer));
@@ -143,15 +162,18 @@ export function attachTransport(server, game, { now = () => performance.now() } 
       }
       if (command.t === 'ping') {
         peer.pong = command.n;
-      } else if (!peer.dead && command.arenaEpoch === game.arenaEpoch && command.seq > peer.seq && command.life === peer.life) {
-        recordActivity(peer, command, at);
-        peer.seq = command.seq;
-        command.receivedTick = game.tick;
-        command.firePressed ||= (command.fire && !peer.fire) || (peer.pending?.firePressed ?? false);
-        command.jump ||= peer.pending?.jump ?? false;
-        peer.fire = command.fire;
-        peer.pending = command;
+        return;
       }
+      const game = syncPeer(peer);
+      if (peer.dead || command.roomId !== game.roomId || command.arenaEpoch !== game.arenaEpoch ||
+          command.seq <= peer.seq || command.life !== peer.life) return;
+      recordActivity(peer, command, at);
+      peer.seq = command.seq;
+      command.receivedTick = game.tick;
+      command.firePressed ||= (command.fire && !peer.fire) || (peer.pending?.firePressed ?? false);
+      command.jump ||= peer.pending?.jump ?? false;
+      peer.fire = command.fire;
+      peer.pending = command;
     });
     socket.send(JSON.stringify({ t: 'hello', id }));
     ping(socket, peer);
@@ -159,8 +181,10 @@ export function attachTransport(server, game, { now = () => performance.now() } 
 
   function tick() {
     const at = now();
+    for (const [socket, peer] of peers) departed(socket, peer, at);
+    if (!peers.size) return;
     for (const [socket, peer] of peers) {
-      if (departed(socket, peer, at)) continue;
+      const game = syncPeer(peer);
       if (peer.controlPong !== null && !socket.bufferedAmount) {
         socket.pong(peer.controlPong);
         peer.controlPong = null;
@@ -174,31 +198,25 @@ export function attachTransport(server, game, { now = () => performance.now() } 
       peer.pending = null;
       game.input(peer.id, command, command.receivedTick);
     }
-    const previousEpoch = game.arenaEpoch;
-    const state = game.step();
-    for (const peer of peers.values()) {
-      const { life, respawnAt, yaw, pitch } = game.players.get(peer.id);
-      const dead = Boolean(respawnAt);
-      if (life !== peer.life || dead !== peer.dead) {
-        peer.pending = null;
-        peer.fire = false;
-        peer.life = life;
-        peer.dead = dead;
-        peer.aim = { yaw, pitch };
-      }
-    }
-    if (!peers.size || (state.arenaEpoch === previousEpoch && state.tick % SNAPSHOT_EVERY)) return;
-    const wire = snapshotWire(state);
-    for (const socket of peers.keys()) {
-      if (socket.readyState === WebSocket.OPEN && !socket.bufferedAmount) socket.send(wire);
+    const states = matches.step();
+    const wires = new Map();
+    for (const [socket, peer] of peers) {
+      const game = syncPeer(peer);
+      if (socket.readyState !== WebSocket.OPEN || socket.bufferedAmount) continue;
+      if (peer.lastMembership === peer.membership && peer.lastEpoch === game.arenaEpoch && game.tick % SNAPSHOT_EVERY) continue;
+      if (!wires.has(game)) wires.set(game, snapshotWire({ ...states.get(game), roomId: game.roomId }));
+      socket.send(wires.get(game));
+      peer.lastMembership = peer.membership;
+      peer.lastEpoch = game.arenaEpoch;
     }
   }
 
   const timer = setInterval(() => {
-    const now = performance.now();
-    accumulator = Math.min(1000 * BUFFER_SECONDS, accumulator + now - previous);
-    previous = now;
-    while (accumulator >= interval) {
+    if (!peers.size) return;
+    const time = performance.now();
+    accumulator = Math.min(1000 * BUFFER_SECONDS, accumulator + time - previous);
+    previous = time;
+    while (peers.size && accumulator >= interval) {
       accumulator -= interval;
       tick();
     }

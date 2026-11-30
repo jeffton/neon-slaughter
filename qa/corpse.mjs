@@ -60,12 +60,12 @@ async function wire(origin) {
       const dx = me.x - target.x, dz = me.z - target.z;
       const yaw = Math.atan2(dx, dz);
       const pitch = Math.atan2(target.y + 0.95 - me.y - EYE_HEIGHT, Math.hypot(dx, dz));
-      socket.send(JSON.stringify({ t: 'input', seq: ++this.seq, life: me.life, arenaEpoch: this.states.at(-1).arenaEpoch, yaw, pitch,
+      socket.send(JSON.stringify({ t: 'input', seq: ++this.seq, life: me.life, roomId: this.states.at(-1).roomId, arenaEpoch: this.states.at(-1).arenaEpoch, yaw, pitch,
         x: 0, z: 0, jump: false, fire: true, firePressed: false }));
     },
     stop() {
       const { life, yaw, pitch } = this.player();
-      socket.send(JSON.stringify({ t: 'input', seq: ++this.seq, life, arenaEpoch: this.states.at(-1).arenaEpoch, yaw, pitch,
+      socket.send(JSON.stringify({ t: 'input', seq: ++this.seq, life, roomId: this.states.at(-1).roomId, arenaEpoch: this.states.at(-1).arenaEpoch, yaw, pitch,
         x: 0, z: 0, jump: false, fire: false, firePressed: false }));
     },
   };

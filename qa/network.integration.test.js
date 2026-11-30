@@ -52,7 +52,7 @@ async function connect(t, endpoint) {
     get state() { return state; },
     get player() { return state.players.find((player) => player.id === id); },
     send(input) {
-      socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: this.player.life, arenaEpoch: state.arenaEpoch, ...neutral, ...input }));
+      socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: this.player.life, roomId: state.roomId, arenaEpoch: state.arenaEpoch, ...neutral, ...input }));
       return seq;
     },
   };
@@ -176,7 +176,8 @@ test('a join arriving exactly as the last peer expires starts a new map and cloc
   const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
   const previous = await connect(t, endpoint);
   const expired = once(previous.socket, 'close');
-  game.tick += ARENA_DURATION_TICKS;
+  app.matches.tick += ARENA_DURATION_TICKS;
+  game.tick = app.matches.tick;
   let joinedAt;
   app.server.prependOnceListener('upgrade', () => {
     now = 60_000;
@@ -695,53 +696,96 @@ test('input recognizes taps and swipes, and ignores stale keyboard repeats after
   }
 });
 
-function attemptSeat(t, endpoint) {
-  const socket = new WebSocket(endpoint);
-  t.after(() => socket.terminate());
-  return new Promise((resolve, reject) => {
-    socket.once('message', (bytes) => {
-      const message = JSON.parse(bytes);
-      resolve({ socket, id: message.id });
-    });
-    socket.once('close', (code, reason) => resolve({ code, reason: reason.toString() }));
-    socket.once('error', reject);
-  });
-}
+test('parallel admission distributes 68 players without a global seat limit', async (t) => {
+  const app = createArcServer();
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const peers = await Promise.all(Array.from({ length: 68 }, () => connect(t, endpoint)));
+  const rooms = [...app.matches.rooms];
+  assert.equal(rooms.length, 9);
+  assert.equal(app.matches.byPlayer.size, 68);
+  assert.ok(rooms.every(room => room.inputs.size >= 2 && room.inputs.size <= 8));
+  await until(() => peers.every(peer => {
+    const room = app.matches.byPlayer.get(peer.id);
+    return peer.state.roomId === room.roomId &&
+      peer.state.players.length === room.inputs.size &&
+      peer.state.players.every(player => !player.bot && room.players.has(player.id));
+  }), 'all admitted sockets receive only their own room');
+});
 
-test('parallel admission admits only 64 and frees seats for waiting and new players', async (t) => {
-  const game = new Game();
-  const join = game.join.bind(game);
-  const joined = [];
-  game.join = (id) => {
-    joined.push(id);
-    join(id);
+test('a split discards buffered movement and fire while preserving socket sequence', async (t) => {
+  const timers = [];
+  t.mock.method(globalThis, 'setInterval', run => { timers.push(run); });
+  let received;
+  let now = 0;
+  const game = new Game({ bots: 0 });
+  const app = createArcServer({ game, transport: { now: () => { received?.(); return now; } } });
+  t.after(() => app.close());
+  app.server.listen(0, '127.0.0.1');
+  await once(app.server, 'listening');
+  const endpoint = `ws://127.0.0.1:${app.server.address().port}/socket`;
+  const step = async () => { await delay(36); timers[0](); };
+  const connecting = connect(t, endpoint);
+  await until(() => app.matches.byPlayer.size === 1, 'first socket admitted');
+  await step();
+  const peer = await connecting;
+  const send = async (input) => {
+    const arrival = new Promise(resolve => { received = resolve; });
+    peer.send(input);
+    await arrival;
+    received = undefined;
   };
+  for (let i = 1; i < 8; i++) app.matches.join(`fixture-${i}`, 'Fixture');
+  game.setLatency(peer.id, 90);
+  now = 1000;
+  await send({ seq: 3, x: 1, fire: true, jump: true });
+  assert.equal(peer.player.ack, 0, 'no simulation tick after the packet');
+  app.matches.join('ninth', 'Fixture');
+  const destination = app.matches.byPlayer.get(peer.id);
+  assert.notEqual(destination, game);
+  assert.equal(destination.inputs.get(peer.id).rewindTicks, 11);
+  const receivedByDestination = [];
+  const apply = destination.input.bind(destination);
+  destination.input = (id, command, tick) => {
+    receivedByDestination.push(command);
+    apply(id, command, tick);
+  };
+  await step();
+  await until(() => peer.state.roomId === destination.roomId, 'same socket gets new room');
+  assert.deepEqual(receivedByDestination, []);
+  assert.equal(peer.player.ack, 0);
+  assert.deepEqual(peer.state.shots, []);
+  await send({ seq: 2, x: 1, fire: true });
+  await step();
+  assert.deepEqual(receivedByDestination, [], 'discarded buffered packet still sets socket sequence high-water');
+  await send({ seq: 4, yaw: peer.player.yaw, pitch: peer.player.pitch });
+  await step();
+  await until(() => peer.player.ack === 4, 'fresh new-room input accepted');
+  now = 60_000;
+  await step();
+  assert.equal(peer.socket.readyState, WebSocket.OPEN);
+  const expired = once(peer.socket, 'close');
+  now = 61_000;
+  await step();
+  assert.equal((await expired)[0], 4001, 'join and neutral traffic did not reset last active input time');
+});
+
+test('cold simulation, generated names and normalized socket names', async (t) => {
+  const game = new Game({ bots: 0 });
   const endpoint = await listen(t, game);
-  const contenders = await Promise.all(Array.from({ length: 68 }, () => attemptSeat(t, endpoint)));
-  const admitted = contenders.filter(({ id }) => id);
-  const refused = contenders.filter(({ code }) => code);
-  assert.equal(admitted.length, 64);
-  assert.equal(refused.length, 4);
-  assert.ok(refused.every(({ code, reason }) => code === 1013 && reason === 'Arena full'));
-  assert.deepEqual(new Set(joined), new Set(admitted.map(({ id }) => id)));
-  assert.equal(game.players.size, 64);
-  assert.equal(game.brains.size, 0);
-
-  const statuses = [];
-  const waiting = createNetwork({ url: endpoint, onStatus: (status) => statuses.push(status) });
-  t.after(() => waiting.close());
-  await until(() => statuses.at(-1) === 'full', 'browser receives explicit full status');
-  assert.equal(waiting.id, null);
-  assert.equal(joined.length, 64);
-
-  const departures = admitted.slice(0, 5);
-  for (const { socket } of departures) socket.close();
-  await until(() => departures.every(({ id }) => !game.players.has(id)), 'left seats are removed');
-  const arrivals = await Promise.all(Array.from({ length: 4 }, () => attemptSeat(t, endpoint)));
-  assert.ok(arrivals.every(({ id }) => id));
-  await until(() => waiting.sample(), 'browser automatically claims the remaining free seat');
-  assert.deepEqual(statuses, ['connecting', 'full', 'connected']);
-  assert.equal(waiting.sample().players.length, 64);
-  assert.equal(game.players.size, 64);
-  assert.equal(joined.length, 69);
+  await delay(50);
+  assert.equal(game.tick, 0);
+  const unnamed = await connect(t, endpoint);
+  assert.match(unnamed.player.name, /^\w+ \w+$/);
+  const name = '  Jade\u200b   ' + '🍀'.repeat(20);
+  const named = await connect(t, `${endpoint}?name=${encodeURIComponent(name)}`);
+  assert.equal(named.player.name, 'Jade ' + '🍀'.repeat(11));
+  await until(() => playerIn(unnamed.state, named.id)?.name === named.player.name, 'name reaches opponents');
+  for (const peer of [unnamed, named]) peer.socket.close();
+  await until(() => game.inputs.size === 0, 'last players leave');
+  const stopped = game.tick;
+  await delay(50);
+  assert.equal(game.tick, stopped);
 });

@@ -18,7 +18,7 @@ export async function connectAttacker(host, game, victimId) {
   await until('second actual WebSocket entered', () => id && game.players.get(id));
   game.players.get(id).weapon = 'lance';
   let seq = 0;
-  const send = fire => socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: game.players.get(id).life, arenaEpoch: game.arenaEpoch,
+  const send = fire => socket.send(JSON.stringify({ t: 'input', seq: ++seq, life: game.players.get(id).life, roomId: game.roomId, arenaEpoch: game.arenaEpoch,
     yaw: 0, pitch: 0, x: 0, z: 0, jump: false, fire }));
   return {
     id,
