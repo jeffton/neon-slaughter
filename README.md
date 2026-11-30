@@ -22,6 +22,8 @@ Matches run independently with up to eight players per arena. The server splits 
 | Controller | Left and right sticks | Right trigger | South face button |
 | Touch | Left stick and swipe anywhere outside the controls | Tap the play area | Jump pad |
 
+Tap the K/D display, press Tab, or use the controller’s View/Select button for the names and scores in your match. Your name is saved on this device; your score lasts for the connection, including transfers between arenas.
+
 Walk over a lit weapon pad to equip its tool. New lives start with the Stitch. The server chooses each spawn and resolves all damage, deaths and pickup races.
 
 ## Stack
