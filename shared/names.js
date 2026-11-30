@@ -1,5 +1,5 @@
 export function normalizeName(value) {
-  return Array.from(value.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/gu, ' ').trim()).slice(0, 16).join('');
+  return Array.from(value.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/gu, ' ').trim()).slice(0, 16).join('').trimEnd();
 }
 
 export function generateName() {
