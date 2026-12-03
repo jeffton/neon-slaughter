@@ -149,7 +149,7 @@ function simulateAim() {
   const neutral = integrate(0.09, -0.09);
   const diagonal = integrate(0.5 / Math.SQRT2, 0.5 / Math.SQRT2);
   const smallDiagonal = integrate(0.12, -0.12);
-  const medium = integrate(0.5, 0);
+  const [fine, low, medium] = [0.18, 0.34, 0.5].map(x => integrate(x, 0));
   const full = integrate(1, 0);
   const squareCorner = integrate(1, -1);
   const yawAtRates = [30, 60, 120, 144].map(hz => integrate(0.5, 0, hz).yaw);
@@ -168,14 +168,15 @@ function simulateAim() {
   const normal = integrate(0.5, 0.5);
   invertY(true);
   const inverted = integrate(0.5, 0.5);
-  return { neutral, diagonal, smallDiagonal, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted };
+  return { neutral, diagonal, smallDiagonal, fine, low, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted };
 }
 
-function verifyAim({ neutral, diagonal, smallDiagonal, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted }) {
+function verifyAim({ neutral, diagonal, smallDiagonal, fine, low, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted }) {
   const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} vs ${b}`);
   const pitchScale = -full.yaw / squareCorner.pitch / Math.SQRT2;
   assert.deepEqual(neutral, { yaw: 0, pitch: 0 });
   assert.ok(smallDiagonal.yaw < 0 && smallDiagonal.yaw > medium.yaw);
+  near(low.yaw - fine.yaw, medium.yaw - low.yaw);
   near(diagonal.yaw * Math.SQRT2, medium.yaw);
   near(diagonal.pitch * pitchScale, diagonal.yaw);
   near(Math.hypot(squareCorner.yaw, squareCorner.pitch * pitchScale), -full.yaw);

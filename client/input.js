@@ -2,8 +2,8 @@ import { bindGamepad } from "./gamepad.js";
 import { bindTouch } from "./touch.js";
 import { WALK_DEAD_ZONE } from "../shared/motion.js";
 
-const PAD_YAW_SPEED = 6.6;
-const PAD_PITCH_SPEED = 5.2;
+const PAD_YAW_SPEED = 4.8;
+const PAD_PITCH_SPEED = 3.8;
 
 export function createInput(canvas) {
   const gamepad = bindGamepad();

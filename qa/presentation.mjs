@@ -30,6 +30,7 @@ async function fitMenu(page, state) {
   const geometry = await page.evaluate(({ title }) => {
     const controls = [
       document.querySelector('#start'),
+      document.querySelector('#player-name')?.closest('label'),
       document.querySelector('#invert-y')?.closest('label'),
     ];
     if (title) controls.push(document.querySelector('#overlay h1'));
@@ -68,13 +69,17 @@ export async function menuPresentation(page, state = 'start') {
     if (presentation.brandedStartOnly) {
       const overlay = page.locator('#overlay');
       const controls = overlay.locator(':is(button,input,select,textarea,a[href],[role="button"],[tabindex]:not([tabindex="-1"])):visible');
-      assert.deepEqual((await controls.evaluateAll(elements => elements.map(element => element.id))).sort(), ['invert-y', 'start'],
-        'only Play and Invert Y are interactive');
+      assert.deepEqual((await controls.evaluateAll(elements => elements.map(element => element.id))).sort(), ['invert-y', 'player-name', 'start'],
+        'only player name, Invert Y and Play are interactive');
+      const name = overlay.getByRole('textbox', { name: 'Player name' });
+      assert.equal(await name.isEditable(), true, 'player can edit the name before joining');
+      assert.notEqual(await name.inputValue(), '', 'start offers a name without requiring typing');
       const menuText = (await overlay.innerText()).replace(/\s+/g, ' ').trim().toUpperCase();
-      assert.equal(menuText, 'NEON SLAUGHTER INVERT Y PLAY', 'title menu omits hints and sound text');
+      assert.equal(menuText, 'NEON SLAUGHTER PLAYER NAME INVERT Y PLAY', 'title menu omits hints and sound text');
     }
   } else if (presentation.brandedStartOnly) {
     assert.match(await button.innerText(), /^RESUME\b/i);
+    assert.equal(await page.getByRole('textbox', { name: 'Player name' }).isVisible(), false, 'resume does not edit the current player');
     assert.doesNotMatch(await page.locator('body').innerText(), titleInView, 'resume overlay is unbranded');
   }
   return presentation.brandedStartOnly ? fitMenu(page, state) : undefined;

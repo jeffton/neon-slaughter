@@ -7,8 +7,7 @@ function axis(value) {
 function aimAxes(x = 0, y = 0) {
   const magnitude = Math.hypot(x, y);
   if (magnitude <= DEAD_ZONE) return [0, 0];
-  const travel = (Math.min(magnitude, 1) - DEAD_ZONE) / (1 - DEAD_ZONE);
-  const gain = travel * (0.45 + 0.55 * travel) / magnitude;
+  const gain = (Math.min(magnitude, 1) - DEAD_ZONE) / ((1 - DEAD_ZONE) * magnitude);
   return [x * gain, y * gain];
 }
 

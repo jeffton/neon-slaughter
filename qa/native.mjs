@@ -56,8 +56,8 @@ async function cuttableOrigin(game = new Game({ random: () => 0 }), options) {
   const sockets = new Map();
   const join = game.join.bind(game);
   let upgradeSocket;
-  game.join = id => {
-    join(id);
+  game.join = (id, profile) => {
+    join(id, profile);
     sockets.set(id, upgradeSocket);
   };
   const origin = await createOrigin(game, options);
@@ -101,12 +101,23 @@ async function runDefaultMatch() {
   await capture(a, 'solo-bots');
   results.solo = { bots: bots.map(b => b.id), movingBot: moved.id };
   stage = 'two isolated clients / desktop native inputs';
-  await b.go();
+  const displayName = 'Mobile Scout';
+  const name = b.page.getByRole('textbox', { name: 'Player name' });
+  if (presentation.brandedStartOnly) {
+    await name.fill(displayName);
+    assert.equal(b.joins.length, 0, 'editing the player name does not join');
+  }
+  await b.page.locator('#start').tap();
+  await until('mobile joins on Play', () => b.player());
   await a.page.bringToFront();
   if (await a.page.locator('#overlay').isVisible()) await a.go();
   await until('both peers see the same two humans and no bots', () => a.player(b.id) && b.player(a.id) &&
     a.last.players.length === 2 && b.last.players.length === 2);
   assert.notEqual(a.id, b.id);
+  if (presentation.brandedStartOnly) {
+    assert.equal(a.player(b.id).name, displayName, 'peer receives the chosen display name');
+    assert.equal(b.player().name, displayName, 'player receives the chosen display name');
+  }
   const peerIds = [a.id, b.id];
   await gameplayPresentation(a.page, false, a.player().kills, a.player().deaths);
   results.desktop = await desktop(a, capture);
@@ -179,6 +190,14 @@ async function runDefaultMatch() {
   await a.page.keyboard.press('Escape');
   await a.page.locator('#overlay').waitFor({ state: 'visible' });
   await until('Escape removed desktop and solo bots returned', () => !b.player(a.id) && b.last.players.filter(p => p.bot).length === 2);
+  if (presentation.brandedStartOnly) {
+    assert.equal(b.player().name, displayName, 'display name survives the reconnect');
+    const joins = b.joins.length;
+    await b.page.reload();
+    await menuPresentation(b.page);
+    assert.equal(await name.inputValue(), displayName, 'chosen display name survives a reload');
+    assert.equal(b.joins.length, joins, 'loading saved name does not enter a match');
+  }
   await a.context.close();
   await b.context.close();
 }
@@ -195,13 +214,16 @@ async function runTouchCombat() {
   await victim.go();
   await shooter.page.goto(origin);
   const victimHp = victim.player().hp;
-  const invert = shooter.page.locator('#invert-y');
-  await invert.tap();
+  const play = shooter.page.locator('#start');
+  await until('touch menu finishes loading', () => play.isEnabled());
+  const invert = shooter.page.getByRole('checkbox', { name: 'Invert Y' });
+  const invertLabel = shooter.page.locator('.invert-option');
+  await invertLabel.tap();
   assert.equal(await invert.isChecked(), true, 'menu tap toggles Invert Y');
-  await invert.tap();
+  await invertLabel.tap();
   assert.equal(await invert.isChecked(), false, 'test restores original aim direction');
   assert.equal(shooter.joins.length, 0, 'menu setting tap does not join');
-  await shooter.page.locator('#start').tap();
+  await play.tap();
   await until('touch joins and sends neutral input', () => shooter.player()?.ack > 4);
   assert.equal(shooter.inputs.some(input => input.fire || input.firePressed), false, 'menu and join taps do not fire');
   assert.equal(shooter.player(victim.id).hp, victimHp);

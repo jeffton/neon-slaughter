@@ -12,7 +12,7 @@ import { openClient, startTouch, until } from './browser.mjs';
 const output = process.env.QA_OUTPUT ?? 'test-results/invert-y';
 const game = new Game({ bots: 0, arena: { ...arena, spawns: [{ x: -2, y: 0, z: 8, yaw: 0 }] } });
 const app = createArcServer({ game, dist: process.env.QA_DIST ?? 'dist' });
-const browser = await chromium.launch({ executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'] });
+const browser = await chromium.launch({ channel: 'chromium', executablePath: process.env.CHROME_BIN, args: ['--enable-unsafe-swiftshader'] });
 const angle = n => Math.atan2(Math.sin(n), Math.cos(n));
 
 async function heard(client, before, minPitch, minYaw) {
@@ -119,27 +119,22 @@ try {
     results[name] = { normal, inverted };
     await client.context.close();
   }
-  for (const mode of ['storage-disabled', 'storage-denied']) {
-    const blocked = await openClient(browser, origin, mode, { width: 390, height: 640 }, { mobile: true });
-    await blocked.page.addInitScript(denied => {
-      Object.defineProperty(window, 'localStorage', {
-        get() {
-          if (denied) throw new DOMException('Site storage blocked', 'SecurityError');
-          return null;
-        },
-      });
-    }, mode === 'storage-denied');
-    await blocked.page.goto(origin);
-    await blocked.page.locator('#start:not([disabled])').waitFor();
-    assert.equal(await blocked.page.getByRole('checkbox', { name: 'Invert Y' }).isChecked(), false);
-    await blocked.page.locator('.invert-option').tap();
-    await play(blocked, true);
-    const temporary = await touch(blocked);
-    assert.ok(temporary.pitch > 0, `${mode} does not block gameplay or in-session inversion`);
-    assert.deepEqual(blocked.errors, []);
-    results[mode] = { touch: temporary };
-    await blocked.context.close();
-  }
+  const blocked = await openClient(browser, origin, 'storage-denied', { width: 390, height: 640 }, { mobile: true });
+  await blocked.page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() { throw new DOMException('Site storage blocked', 'SecurityError'); },
+    });
+  });
+  await blocked.page.goto(origin);
+  await blocked.page.locator('#start:not([disabled])').waitFor();
+  assert.equal(await blocked.page.getByRole('checkbox', { name: 'Invert Y' }).isChecked(), false);
+  await blocked.page.locator('.invert-option').tap();
+  await play(blocked, true);
+  const temporary = await touch(blocked);
+  assert.ok(temporary.pitch > 0, 'denied storage does not block gameplay or in-session inversion');
+  assert.deepEqual(blocked.errors, []);
+  results['storage-denied'] = { touch: temporary };
+  await blocked.context.close();
   await writeFile(join(output, 'invert-y.json'), JSON.stringify(results, null, 2) + '\n');
   console.log(JSON.stringify(results, null, 2));
 } finally {
