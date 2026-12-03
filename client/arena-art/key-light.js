@@ -6,7 +6,7 @@ export const keyDirection = {
   prism: new T.Vector3(-.66, .64, .40).normalize(),
 };
 
-const resolution = 1024;
+const resolution = 1536;
 const depthMaterial = new T.MeshDepthMaterial();
 const twoSidedDepth = new T.MeshDepthMaterial({ side: T.DoubleSide });
 const dispatchFixtures = [new T.Plane(new T.Vector3(0, -1, 0), 8.32)];
@@ -39,7 +39,7 @@ const fragment = `
   float arcSun(vec3 n) {
     vec3 uvz = (arcProjection * vec4(arcWorld + n * .034 + arcDirection * .037, 1.)).xyz * .5 + .5;
     if (any(lessThan(uvz.xy, vec2(0.))) || any(greaterThan(uvz.xy, vec2(1.)))) return 1.;
-    vec2 h = vec2(1.30) / ${resolution}.;
+    vec2 h = vec2(1.) / ${resolution}.;
     float light = texture(arcDepth, uvz + vec3(h.x, h.y, 0.));
     light += texture(arcDepth, uvz + vec3(h.x, -h.y, 0.));
     light += texture(arcDepth, uvz + vec3(-h.x, h.y, 0.));
@@ -104,7 +104,7 @@ function drawCasters(renderer, target, root, camera, cut) {
 }
 
 export function createKeyLighting(renderer) {
-  const depth = new T.DepthTexture(resolution, resolution, T.UnsignedIntType);
+  const depth = new T.DepthTexture(resolution, resolution, T.UnsignedShortType);
   depth.compareFunction = T.LessEqualCompare;
   depth.minFilter = depth.magFilter = T.LinearFilter;
   const target = new T.WebGLRenderTarget(resolution, resolution, { format: T.RedFormat, depthTexture: depth });
