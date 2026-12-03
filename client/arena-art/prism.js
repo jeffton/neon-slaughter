@@ -11,13 +11,15 @@ const steel = 0x385749,
 const lime = 0xa5f46c,
   emerald = 0x56d78a;
 
-function gallery({ box, bar, piece }, bounds) {
+function gallery({ box, lamp, piece }, bounds) {
   for (const isEnd of [true, false])
     for (const s of [-1, 1]) {
       const bound = isEnd ? bounds.z : bounds.x;
       function block(color, u, y, offset, w, h, d, lit = false) {
         const pos = s * (bound - offset);
-        (lit ? bar : box)(color, isEnd ? u : pos, y, isEnd ? pos : u, isEnd ? w : d, h, isEnd ? d : w);
+        const dimensions = [isEnd ? u : pos, y, isEnd ? pos : u, isEnd ? w : d, h, isEnd ? d : w];
+        if (lit) lamp({ face: [0, -1, 0], reach: 5.4, power: .34, wrap: true }, 'box', color, ...dimensions);
+        else box(color, ...dimensions);
       }
       const centers = isEnd ? [-16, -8, 0, 8, 16] : [-8, 0, 8];
       for (const u of centers) {
@@ -54,7 +56,7 @@ function gallery({ box, bar, piece }, bounds) {
     }
 }
 
-function lensHouse({ box, piece }, bounds) {
+function lensHouse({ box, lamp, piece }, bounds) {
   const delta = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
     q = new T.Quaternion(),
@@ -112,7 +114,10 @@ function lensHouse({ box, piece }, bounds) {
     box(steel, ...p(limit, 8.85), 1.38, 1.41, 1.38, 0, -a);
   }
   piece('shard', 0x3da763, 0, 7.05, 0, 2.24, 3.14, 2.24, 0, 0.25, 0.09);
-  piece('shard', 0xfff1b2, -0.28, 7.18, 0.24, 1.38, 2.62, 1.34, 0.16, 0.4, -0.1, true);
+  lamp(
+    { reach: 9, power: 6 },
+    'shard', 0xfff1b2, -0.28, 7.18, 0.24, 1.38, 2.62, 1.34, 0.16, 0.4, -0.1,
+  );
   piece('tube', iron, 0, 8.8, 0, 1.65, 0.32, 1.65);
 }
 

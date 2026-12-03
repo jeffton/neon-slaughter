@@ -1,0 +1,5 @@
+[
+  { "map": "dispatch", "name": "purple-gallery", "from": [-16.18792757, 0, -14.80250819], "at": [-20.490596926513707, -0.5174162719541873, -5.775491162846572], "opponent": [0, 0, -13] },
+  { "map": "switchyard", "name": "amber-platform-wide", "from": [-1, 0, 9.3], "at": [-5.5, 1.2, 1.8], "opponent": [-4.7, 0, 2.4] },
+  { "map": "prism", "name": "west-soffit-wide", "from": [-19.5, 0, 3.8], "at": [-10, 1.8, -4.5], "opponent": [-12, 0, -2.6] }
+]

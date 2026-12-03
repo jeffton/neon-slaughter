@@ -9,6 +9,10 @@ const finishes = {
   ...landmarkFinishes,
 };
 
+const bayWidth = 8, panelHeight = 4.65, windowDrop = .39;
+const windowWidth = 3.21, windowHeight = 1.94, windowCorner = .73;
+const annexHalfWidth = 3.8, westAnnexZ = -8;
+
 const wallShape = `
   float bevelRect(vec2 p, vec2 b, float r) {
     r=min(r,min(b.x,b.y));
@@ -17,17 +21,31 @@ const wallShape = `
   }
   vec2 panelUV(vec3 p, vec2 dimensions) {
     float u=dimensions.x>dimensions.y?p.x:p.z;
-    return vec2(mod(u+4.,8.)-4.,p.y-4.65);
+    return vec2(mod(u+${bayWidth / 2}.,${bayWidth}.)-${bayWidth / 2}.,p.y-${panelHeight});
   }
-  float displayWindow(vec2 uv) { return bevelRect(uv+vec2(0.,-.39),vec2(3.21,1.94),.73); }
+  float displayWindow(vec2 uv) {
+    return bevelRect(uv - vec2(0.,${windowDrop}), vec2(${windowWidth},${windowHeight}), ${windowCorner});
+  }
 `;
 
-const annex = bounds => `
+const annex = ({ x, z }) => `
   bool isAnnex(vec3 p) {
-    return (p.z < -${(bounds.z - 0.1).toFixed(2)} && abs(p.x)<3.8) ||
-      (p.x < -${(bounds.x - 0.1).toFixed(2)} && abs(p.z+8.)<3.8);
+    return (p.z < -${z - .1} && abs(p.x)<${annexHalfWidth}) ||
+      (p.x < -${x - .1} && abs(p.z - (${westAnnexZ}.))<${annexHalfWidth});
   }
 `;
+
+function annexOpening(bounds) {
+  return (x, y, z, width, depth) => {
+    if (Math.max(width, depth) <= 30) return false;
+    if (!(z < -(bounds.z - .1) && Math.abs(x) < annexHalfWidth) &&
+        !(x < -(bounds.x - .1) && Math.abs(z - westAnnexZ) < annexHalfWidth)) return false;
+    const u = width > depth ? x : z;
+    const qx = Math.abs(u - Math.floor((u + bayWidth / 2) / bayWidth) * bayWidth) - windowWidth + windowCorner;
+    const qy = Math.abs(y - (panelHeight + windowDrop)) - windowHeight + windowCorner;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) < windowCorner;
+  };
+}
 
 const workshop = `
   varying vec3 worldPt, localPt, span;
@@ -38,7 +56,7 @@ const workshop = `
   ${landmarkPaint}
 `;
 
-const paint = bounds => `
+const paint = `
   vec3 p=worldPt;
   bool cap=abs(localPt.y)>.499;
   bool side=abs(localPt.x)>.499;
@@ -55,8 +73,6 @@ const paint = bounds => `
     float border=abs(max(abs(p.x),abs(p.z))-10.1);
     base*=1.-.35*inside(border-.15);
     base+=vec3(.12,.16,.11)*inside(border-.023);
-    float reflected=exp(-abs(abs(p.x)-${(bounds.x - 1).toFixed(2)})*.33)*exp(-abs(p.z-3.)*.11);
-    base+=vec3(.041,.075,.051)*reflected;
     float race=abs(min(abs(p.x),abs(p.z))-1.57);
     float fade=1.-smoothstep(9.4,12.8,max(abs(p.x),abs(p.z)));
     base+=vec3(.008,.045,.022)*exp(-race*2.8)*fade;
@@ -161,10 +177,11 @@ export function vaultSurfaces(root, arena, bounds) {
       );
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + workshop + annex(bounds))
-      .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint(bounds));
+      .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint);
   };
   const mesh = new T.InstancedMesh(geometry, material, arena.boxes.length);
   mesh.customDepthMaterial = vaultDepth(bounds);
+  mesh.userData.lightAperture = annexOpening(bounds);
   const t = new T.Object3D();
   arena.boxes.forEach((box, i) => {
     const { x, y, z, w, h, d, mat } = box;

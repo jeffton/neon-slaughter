@@ -107,11 +107,11 @@ export function buildRollingStock(kit) {
   hoppers(kit);
 }
 
-export function railSignals({ box, bar, piece }, palette) {
+export function railSignals({ box, bar, lamp, piece }, palette) {
   for (const side of [-1, 1]) {
     const z = side * 18.0;
     const x = side === 1 ? -11.8 : 12.8;
-    const lamp = side === 1 ? palette.secondary : palette.accent;
+    const color = side === 1 ? palette.secondary : palette.accent;
     for (const dx of [-0.41, 0.41])
       box(chassis, x + dx, 3.49, z, 0.2, 7.3, 0.34);
     for (let j = 0; j < 7; j++)
@@ -142,21 +142,11 @@ export function railSignals({ box, bar, piece }, palette) {
         0.34,
         Math.PI / 2,
       );
-      piece(
-        'tube',
-        dx === 0 ? lamp : 0x943f37,
-        x + wing + dx,
-        6.22,
-        z - side * 0.42,
-        0.21,
-        0.045,
-        0.21,
-        Math.PI / 2,
-        0,
-        0,
-        dx === 0,
-      );
+      const lens = [x + wing + dx, 6.22, z - side * 0.42, 0.21, 0.045, 0.21, Math.PI / 2];
+      if (dx === 0)
+        lamp({ face: [0, -side, 0], reach: 8, power: 0.7 }, 'tube', color, ...lens);
+      else piece('tube', 0x943f37, ...lens);
     }
-    bar(lamp, x + wing, 5.78, z - side * 0.31, 0.72, 0.049, 0.068);
+    bar(color, x + wing, 5.78, z - side * 0.31, 0.72, 0.049, 0.068);
   }
 }

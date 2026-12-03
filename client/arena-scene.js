@@ -5,25 +5,28 @@ import { finishArena } from './finish.js';
 import { buildNewArena } from './arena-art/index.js';
 import { attachArenaContact } from './arena-art/contact.js';
 import { createKeyLighting } from './arena-art/key-light.js';
+import { loadLightVolume } from './arena-art/light-volume.js';
 
 const dispatchCamera = { x: -13, y: 4.6, z: 5.8, pitch: 0.06, yaw: -0.99 };
 
 async function createView(arena, key) {
   const root = new T.Group();
   root.name = arena.id;
+  const volume = await loadLightVolume(arena.id);
   if (arena.id !== 'dispatch') {
-    const camera = buildNewArena(root, arena, key);
-    return { root, key, camera, field: attachArenaContact(root, arena) };
+    const { camera, finish } = buildNewArena(root, arena);
+    finish(key, volume);
+    return { root, key, camera, volume, contact: attachArenaContact(root, arena) };
   }
 
   buildArena(root);
   const originalMaterials = new Set();
   root.traverse(mesh => { if (mesh.isMesh) originalMaterials.add(mesh.material); });
-  const field = await finishArena(root, key);
-  return { root, key, camera: dispatchCamera, field, originalMaterials };
+  finishArena(root, key, volume);
+  return { root, key, camera: dispatchCamera, volume, originalMaterials };
 }
 
-function releaseView({ root, field, originalMaterials = [] }) {
+function releaseView({ root, volume, contact, originalMaterials = [] }) {
   const geometries = new Set();
   const materials = new Set(originalMaterials);
   const textures = new Set();
@@ -37,7 +40,8 @@ function releaseView({ root, field, originalMaterials = [] }) {
     if (mesh.material.map) textures.add(mesh.material.map);
   });
   for (const resource of [...geometries, ...materials, ...textures]) resource.dispose();
-  field.dispose();
+  volume.dispose();
+  contact?.dispose();
 }
 
 export async function createArenaViews(scene, renderer) {
@@ -48,7 +52,10 @@ export async function createArenaViews(scene, renderer) {
     show(id) {
       const view = views.get(id);
       if (view === active) return;
-      active?.root.removeFromParent();
+      if (active) {
+        active.root.removeFromParent();
+        active.volume.dispose();
+      }
       active = view;
       scene.add(view.root);
       scene.background = view.root.background;

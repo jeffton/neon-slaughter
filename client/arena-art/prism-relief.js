@@ -63,7 +63,10 @@ function roofEdge(kit, { x, y, z, w, h, d }) {
     for (const side of [-1, 1]) {
       const railX = x + side * w * .26;
       kit.box(flange, railX, soffit - .054, bay + d / 12, .23, .102, d / 6 - .34);
-      kit.bar(0xa6c2a8, railX, soffit - .113, bay + d / 12, .080, .018, d / 6 - .57);
+      kit.lamp(
+        { face: [0, -1, 0], reach: 4.5, power: .43, wrap: true },
+        'box', 0xa6c2a8, railX, soffit - .113, bay + d / 12, .080, .018, d / 6 - .57,
+      );
     }
   }
   for (const end of [-1, 1]) kit.box(ash, x, y, z + end * (d / 2 + .028), w - .024, h * .71, .076);

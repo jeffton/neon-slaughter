@@ -4,7 +4,7 @@ const iron = 0x252b36;
 const steel = 0x909091;
 const brass = 0xae8052;
 
-export function tractionTruss({ box, bar, piece }, arena) {
+export function tractionTruss({ box, bar, lamp, piece }, arena) {
   for (const s of [-1, 1]) {
     const z = s * 17.64;
     const hue = s < 0 ? arena.palette.accent : arena.palette.secondary;
@@ -46,7 +46,9 @@ export function tractionTruss({ box, bar, piece }, arena) {
       box(iron, x, frameY - 0.78, z, 2.48, 0.77, 0.7);
       box(plate, x, frameY - 0.61, z - s * 0.39, 2.36, 0.19, 0.09);
       bar(hue, x, frameY - 0.91, z - s * 0.375, 1.83, 0.16, 0.048);
-      bar(
+      lamp(
+        { face: [0, 0, -s], reach: 10, power: 0.85 },
+        'box',
         s < 0 ? 0xffe1ae : 0xb0fff0,
         x,
         frameY - 0.88,
@@ -73,12 +75,14 @@ export function tractionTruss({ box, bar, piece }, arena) {
 }
 
 export function shelterHardware(kit, { x, y, z, w, h, d }) {
-  const { box, bar } = kit;
+  const { box, lamp } = kit;
   for (const s of [-1, 1]) {
     const panelX = x + s * (w / 2 - 0.32);
     box(iron, panelX, y - h / 2 - 0.032, z, 0.47, 0.066, d - 0.12);
     box(frame, panelX, y - h / 2 - 0.07, z, 0.31, 0.045, d - 0.22);
-    bar(
+    lamp(
+      { face: [0, -1, 0], reach: 5.2, power: 0.34 },
+      'box',
       x < 0 ? 0xffbe66 : 0x70f5e9,
       panelX,
       y - h / 2 - 0.098,

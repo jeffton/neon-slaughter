@@ -1,4 +1,5 @@
 import * as T from 'three';
+import { registerFixture } from './fixtures.js';
 
 export function sceneKit(root) {
   const geometries = {
@@ -24,6 +25,10 @@ export function sceneKit(root) {
   return {
     box: (...args) => piece('box', ...args),
     bar: (color, x, y, z, w, h, d, rx, ry, rz) => piece('box', color, x, y, z, w, h, d, rx, ry, rz, true),
+    lamp(spec, type, color, x, y, z, w, h, d, rx, ry, rz) {
+      piece(type, color, x, y, z, w, h, d, rx, ry, rz, true);
+      registerFixture(root, geometries[type], color, transform.matrix, spec);
+    },
     piece,
     flush() {
       for (const { type, emit, pieces } of groups.values()) {

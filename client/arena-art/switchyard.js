@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { sceneKit } from './surfaces.js';
+import { applyLightVolume } from './light-volume.js';
 import { desertLand, desertLight } from './switchyard-land.js';
 import { buildRollingStock, railSignals } from './switchyard-rail.js';
 import {
@@ -21,10 +22,11 @@ const surfaces = {
 const iron = 0x292833;
 const buff = 0xa88f71;
 
-function yardFinish(material, key) {
+function yardFinish(material, key, volume) {
   material.customProgramCacheKey = () => key ? 'switchyard-print' : 'switchyard-distance';
   const position = key ? 'arcWorld' : 'stone';
   material.onBeforeCompile = (shader) => {
+    applyLightVolume(shader, volume);
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -56,22 +58,7 @@ function yardFinish(material, key) {
         float strong = smoothstep(.38,.57,incidence);
         vec3 ink = diffuseColor.rgb * (mix(vec3(.48,.53,.74),vec3(.77,.85,1.05),openSky)
           + visibility * (sunlit * vec3(.53,.43,.27) + strong * vec3(.57,.40,.22)));
-        ${key ? `
-        vec3 signal = vec3(sign(p.x)*5.97,1.22,sign(p.z)*4.92);
-        signal.z += clamp(p.z-signal.z,-1.56,1.56);
-        vec3 delta = signal-p;
-        float level = max(1.-length(delta)*.27,0.);
-        vec3 lamp = p.x < 0. ? vec3(1.,.31,.064) : vec3(.064,.75,1.);
-        ink += lamp * level*level * (.046+.22*max(dot(n,normalize(delta)),0.));
-        if (p.x*p.z > 0.) {
-          vec3 canopy = vec3(sign(p.x)*17.2,2.79,sign(p.z)*9.3);
-          canopy.x += p.x > canopy.x ? 2.48 : -2.48;
-          canopy.z += clamp(p.z-canopy.z,-1.70,1.70);
-          vec3 ray = canopy-p;
-          float wash = max(1.-length(ray)*.24,0.);
-          ink += lamp * wash*wash * max(dot(n,normalize(ray)),0.) * .16;
-        }
-        ` : ''}
+        ink += fixtureLight(p, n).rgb * (.57 + .43 * sqrt(diffuseColor.rgb));
         if (abs(p.y) < .012 && n.y > .9) {
           vec2 tiled = (p.xz+vec2(1.2,.85))/vec2(2.4,3.35);
           vec2 edge = abs(fract(tiled)-.5);
@@ -154,8 +141,9 @@ function platforms(kit, arena) {
               0.215,
               3.3,
             );
-            kit.bar(
-              amber ? 0xffd68a : 0xa6fff5,
+            kit.lamp(
+              { face: [s, 0, 0], reach: 4, power: .52, tint: amber ? 0xff8a36 : 0x59eddc, wrap: true },
+              'box', amber ? 0xffd68a : 0xa6fff5,
               x + s * (w / 2 + 0.042),
               1.23,
               signalZ,
@@ -268,17 +256,17 @@ function glassPanels(root, panels) {
   root.add(new T.Mesh(geometry, material));
 }
 
-function finishBatch(batch, key) {
+function finishBatch(batch, volume, key) {
   const materials = new Set();
   for (const mesh of batch.children) {
     if (!mesh.material.isMeshStandardMaterial) continue;
     materials.add(mesh.material);
     if (key) mesh.userData.arenaContact = true;
   }
-  for (const material of materials) yardFinish(material, key);
+  for (const material of materials) yardFinish(material, key, volume);
 }
 
-export function switchyardWorks(arena, root, key) {
+export function switchyardWorks(arena, root) {
   desertLight(root);
   desertLand(root);
   const batch = new T.Group();
@@ -288,7 +276,6 @@ export function switchyardWorks(arena, root, key) {
     .filter((b) => b.mat === 'wall')
     .map((b) => windbreak(kit, b));
   kit.flush();
-  finishBatch(batch, key);
 
   const exterior = new T.Group();
   const scenery = sceneKit(exterior);
@@ -296,8 +283,13 @@ export function switchyardWorks(arena, root, key) {
   railSignals(scenery, arena.palette);
   tractionTruss(scenery, arena);
   scenery.flush();
-  finishBatch(exterior);
   root.add(batch, exterior);
   glassPanels(root, panels);
-  return { x: 0.7, y: 4.25, z: 13.31, yaw: -0.03, pitch: 0.03 };
+  return {
+    camera: { x: 0.7, y: 4.25, z: 13.31, yaw: -0.03, pitch: 0.03 },
+    finish(key, volume) {
+      finishBatch(batch, volume, key);
+      finishBatch(exterior, volume);
+    },
+  };
 }

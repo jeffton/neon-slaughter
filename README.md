@@ -26,6 +26,10 @@ Tap the K/D display, press Tab, or use the controller’s View/Select button for
 
 Walk over a lit weapon pad to equip its tool. New lives start with the Stitch. The server chooses each spawn and resolves all damage, deaths and pickup races.
 
+## Fixture lighting
+
+Glowing signs and trim are decorative. Fixtures that light nearby surfaces register their rendered shape and emitting face. After moving a fixture or editing opaque arena geometry, regenerate the checked-in fields with `node scripts/bake-lightfield.mjs`; `--check` verifies the bake. The directional key-light shadows are separate.
+
 ## Stack
 
 Three.js renders the exchange; a Node process owns the shared arena simulation. The static client is built with Vite. Dependency versions are pinned in `package-lock.json`. Release references: [Three.js r187](https://github.com/mrdoob/three.js/releases/tag/r187), [ws 8.23.1](https://github.com/websockets/ws/releases/tag/8.23.1), [Vite 8.4.0](https://github.com/vitejs/vite/releases/tag/v8.4.0).
