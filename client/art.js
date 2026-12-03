@@ -1,5 +1,6 @@
 import * as T from 'three';
 import { boxes, pads } from '../shared/arena.js';
+import { keyDirection } from './arena-art/key-light.js';
 export { createAvatar, createPickup, createViewGun, updateAvatar, updateViewGun } from './rigs.js';
 
 const amber = 0xffaa49,
@@ -216,11 +217,11 @@ function lightPool(scene, x, y, z, radius, color, opacity) {
 export function buildArena(scene, { textureMaps = true } = {}) {
   scene.background = new T.Color(0x211c35);
   scene.fog = new T.FogExp2(0x292139, 0.015);
-  scene.add(new T.HemisphereLight(0xe3e9ff, 0x8b79b7, 1.50));
-  const key = new T.DirectionalLight(0xf0ddff, 1.55);
-  key.position.set(-10, 20, 11.6);
+  scene.add(new T.HemisphereLight(0xe3e9ff, 0x8b79b7, 1.62));
+  const key = new T.DirectionalLight(0xffe6da, 1.70);
+  key.position.copy(keyDirection.dispatch).multiplyScalar(30);
   scene.add(key);
-  const rim = new T.DirectionalLight(0x55ceff, 1.10);
+  const rim = new T.DirectionalLight(0x82d9ff, .67);
   rim.position.set(14, 10, 6);
   scene.add(rim);
   const { add, flush } = batches(scene);

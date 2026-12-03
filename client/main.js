@@ -9,6 +9,7 @@ import {
   updateViewGun,
 } from "./rigs.js";
 import { createArenaViews } from "./arena-scene.js";
+import { createFighterContact } from "./arena-art/fighter-contact.js";
 import { createNetwork } from "./network.js";
 import { playerName, initScoreboard, renderScoreboard } from "./names.js";
 import { createInput } from "./input.js";
@@ -39,12 +40,18 @@ camera.rotation.order = "YXZ";
 scene.add(camera);
 const audio = createAudio();
 const [arenaViews] = await Promise.all([
-  createArenaViews(scene), audio.ready, prepareAvatars(),
+  createArenaViews(scene, renderer), audio.ready, prepareAvatars(),
 ]);
+const contact = createFighterContact(scene);
 let arena = arenaById("dispatch");
 arenaViews.show(arena.id);
+contact.setArena(arena);
 const gun = createViewGun(camera);
 let redrawMenu = true;
+renderer.domElement.addEventListener("webglcontextrestored", () => {
+  arenaViews.invalidateLighting();
+  redrawMenu = true;
+});
 function setMenuView() {
   const { x, y, z, pitch, yaw } = arenaViews.menuView(arena.id);
   camera.position.set(x, y, z);
@@ -154,6 +161,7 @@ function beginPlay() {
           if (state.arenaId !== arena.id) {
             arena = arenaById(state.arenaId);
             arenaViews.show(arena.id);
+            contact.setArena(arena);
             effects.setArena(arena);
           }
           weapon = me.weapon;
@@ -441,6 +449,8 @@ function frame(now) {
   kick = Math.max(0, kick - dt * 5);
   wounds.draw(input.angles.yaw, now / 1000);
   if (net || redrawMenu) {
+    arenaViews.prepareFrame();
+    contact.update(state?.players ?? [], net?.id);
     renderer.render(scene, camera);
     redrawMenu = false;
   }

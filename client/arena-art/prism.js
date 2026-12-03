@@ -2,6 +2,7 @@ import * as T from 'three';
 import { vaultSurfaces } from './prism-stone.js';
 import { observationLabs } from './prism-labs.js';
 import { prismRelief } from './prism-relief.js';
+import { keyDirection } from './key-light.js';
 
 const steel = 0x385749,
   rail = 0x969c8b,
@@ -121,7 +122,7 @@ export function prismWorks(kit, arena, root) {
   root.add(new T.HemisphereLight(0xe6f2ff, 0x838888, 1.19));
   const key = new T.DirectionalLight(0xfff2dc, 1.62),
     rim = new T.DirectionalLight(0xa0e3cc, 0.65);
-  key.position.set(-9, 16, 7);
+  key.position.copy(keyDirection.prism).multiplyScalar(30);
   rim.position.set(14, 10, -12);
   root.add(key, rim);
   const walls = arena.boxes.filter(box => box.mat === 'wall');

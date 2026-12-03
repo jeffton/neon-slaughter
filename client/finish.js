@@ -63,17 +63,18 @@ function coat(material, field, box) {
         paper = mix(paper, paper * vec3(0.64, 0.79, 0.82), loading * central);
         paper *= mix(0.96, 1.0, alternate) * mix(0.75, 1.0, line);
       }
-      float lit = dot(n, vec3(-0.397, 0.794, 0.46));
+      float facing = dot(n, arcDirection);
+      float key = arcSun(n);
       float fixture = max(field.r, max(field.g, field.b));
-      float shadow = lit * 0.52 + fixture * 0.43 - field.a * 1.32;
-      float lightGrade = stamp(shadow, 0.09);
-      float topGrade = stamp(shadow, 0.53);
-      vec3 tone = mix(vec3(0.29, 0.33, 0.48), vec3(0.51, 0.57, 0.74), lightGrade);
-      tone = mix(tone, vec3(0.77, 0.85, 0.99), topGrade);
+      float lightGrade = arcBand(facing, .04);
+      float topGrade = arcBand(facing, .56);
+      vec3 tone = mix(vec3(.33, .39, .57), vec3(.52, .60, .81), smoothstep(-.86, .65, n.y));
+      tone += key * (lightGrade * vec3(.36, .34, .33) + topGrade * vec3(.47, .38, .32));
       vec3 darkInk = vec3(0.008, 0.006, 0.023);
-      vec3 wash = mix(paper * tone, darkInk, 0.05 + field.a * 0.16);
-      float spill = 0.024 + fixture * fixture * 0.068 + stamp(fixture, 0.68) * 0.144;
-      wash += field.rgb * spill;
+      vec3 wash = mix(paper * tone, darkInk, .04 + field.a * .25);
+      wash *= 1. - field.a * .36;
+      float spill = .056 + fixture * fixture * .173 + arcBand(fixture, .62) * .105;
+      wash += field.rgb * spill * (1. - field.a * .25);
       vec2 printing = abs(n.y) > 0.5 ? p.xz : (abs(n.x) > 0.5 ? p.zy : p.xy);
       wash *= 1.0 - halftone(printing) * (1.0 - lightGrade) * 0.15;
       if (contourBox && !ground) {
@@ -110,7 +111,7 @@ async function loadField() {
   return texture;
 }
 
-export async function finishArena(scene) {
+export async function finishArena(scene, keyField) {
   const field = await loadField();
   const variants = new Map();
   scene.traverse(mesh => {
@@ -120,6 +121,7 @@ export async function finishArena(scene) {
     if (!variants.has(key)) {
       const material = mesh.material.clone();
       coat(material, field, box);
+      keyField.install(material);
       variants.set(key, material);
     }
     mesh.material = variants.get(key);

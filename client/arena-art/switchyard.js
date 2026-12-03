@@ -21,19 +21,8 @@ const surfaces = {
 const iron = 0x292833;
 const buff = 0xa88f71;
 
-function yardFinish(material, boxes) {
-  const blockers = boxes.filter((box) =>
-    ['deck', 'cargo', 'case', 'roof'].includes(box.mat),
-  );
-  const photos = blockers
-    .map(({ x, y, z, w, h, d }) => {
-      const vector = [x - w / 2, z - d / 2, x + w / 2, z + d / 2]
-        .map((num) => num.toFixed(3))
-        .join(',');
-      return `shade = max(shade, railShadow(p.xz, vec4(${vector}), ${(y + h / 2).toFixed(3)}));`;
-    })
-    .join('\n');
-  material.customProgramCacheKey = () => `switchyard-print/${photos}`;
+function yardFinish(material, key) {
+  material.customProgramCacheKey = () => key ? 'switchyard-print' : 'switchyard-distance';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -51,32 +40,37 @@ function yardFinish(material, boxes) {
         '#include <common>',
         `#include <common>
       varying vec3 stone;
-      varying vec2 tex;
-      float railShadow(vec2 p, vec4 bounds, float height) {
-        vec2 slice = vec2(.46, .86) * .78;
-        vec2 enter = (p - bounds.zw) / slice;
-        vec2 leave = (p - bounds.xy) / slice;
-        float lo = max(max(enter.x, enter.y), 0.);
-        float hi = min(min(leave.x, leave.y), height);
-        return smoothstep(-.58, .17, hi-lo);
-      }`,
+      varying vec2 tex;`,
       )
       .replace(
         '#include <opaque_fragment>',
         `
         vec3 p = stone;
         vec3 n = normalize(inverseTransformDirection(normal, viewMatrix));
-        float incidence = dot(n,vec3(-.40,.33,-.84));
-        vec3 shadows = vec3(.64,.72,.93);
-        vec3 light = vec3(1.02,.94,.85);
-        vec3 cel = mix(shadows,light,smoothstep(-.16,.15,incidence));
-        vec3 ink = diffuseColor.rgb * cel;
-        float bank = abs(abs(p.x) - 5.97);
-        float lampEnds = max(abs(abs(p.z) - 4.92)-1.53,0.);
-        float falloff = length(vec3(bank*.92,(p.y-1.12)*1.1,lampEnds*.84));
-        float colorPool = exp(-falloff*.98);
-        vec3 lamp = p.x < 0. ? vec3(1.,.37,.045) : vec3(.035,.83,.95);
-        ink += lamp * (.106*colorPool+.037*smoothstep(.25,.59,colorPool));
+        vec3 direction = ${key ? 'arcDirection' : 'normalize(vec3(-.45,.48,-.76))'};
+        float incidence = dot(n, direction);
+        float openSky = smoothstep(-.95, .7, n.y);
+        float visibility = ${key ? 'arcSun(n)' : '1.'};
+        float sunlit = smoothstep(.025,.16,incidence);
+        float strong = smoothstep(.38,.57,incidence);
+        vec3 ink = diffuseColor.rgb * (mix(vec3(.48,.53,.74),vec3(.77,.85,1.05),openSky)
+          + visibility * (sunlit * vec3(.53,.43,.27) + strong * vec3(.57,.40,.22)));
+        ${key ? `
+        vec3 signal = vec3(sign(p.x)*5.97,1.22,sign(p.z)*4.92);
+        signal.z += clamp(p.z-signal.z,-1.56,1.56);
+        vec3 delta = signal-p;
+        float level = max(1.-length(delta)*.27,0.);
+        vec3 lamp = p.x < 0. ? vec3(1.,.31,.064) : vec3(.064,.75,1.);
+        ink += lamp * level*level * (.046+.22*max(dot(n,normalize(delta)),0.));
+        if (p.x*p.z > 0.) {
+          vec3 canopy = vec3(sign(p.x)*17.2,2.79,sign(p.z)*9.3);
+          canopy.x += p.x > canopy.x ? 2.48 : -2.48;
+          canopy.z += clamp(p.z-canopy.z,-1.70,1.70);
+          vec3 ray = canopy-p;
+          float wash = max(1.-length(ray)*.24,0.);
+          ink += lamp * wash*wash * max(dot(n,normalize(ray)),0.) * .16;
+        }
+        ` : ''}
         if (abs(p.y) < .012 && n.y > .9) {
           vec2 tiled = (p.xz+vec2(1.2,.85))/vec2(2.4,3.35);
           vec2 edge = abs(fract(tiled)-.5);
@@ -87,9 +81,7 @@ function yardFinish(material, boxes) {
           float checker = mod(floor(tiled.x)+floor(tiled.y),2.);
           ink *= (.91+.22*lane+.07*checker)*(1.-max(cracks.x,cracks.y)*.29);
           ink += routeEdge*vec3(.046,.028,.016);
-          float shade = 0.;
-          ${photos}
-          ink *= mix(vec3(1.), vec3(.63,.67,.82), shade);
+          ink += visibility * vec3(.040,.024,.009);
         }
         vec2 plane = n.y > .7 ? p.xz : vec2(p.x + p.z,p.y);
         float marks = sin(plane.x*42.3+sin(plane.y*79.2)*2.13)*sin(plane.y*39.8+plane.x*2.7);
@@ -101,6 +93,7 @@ function yardFinish(material, boxes) {
         #include <opaque_fragment>`,
       );
   };
+  if (key) key.install(material);
 }
 
 function platforms(kit, arena) {
@@ -274,17 +267,17 @@ function glassPanels(root, panels) {
   root.add(new T.Mesh(geometry, material));
 }
 
-function finishBatch(batch, boxes, contact) {
+function finishBatch(batch, key) {
   const materials = new Set();
   for (const mesh of batch.children) {
     if (!mesh.material.isMeshStandardMaterial) continue;
     materials.add(mesh.material);
-    if (contact) mesh.userData.arenaContact = true;
+    if (key) mesh.userData.arenaContact = true;
   }
-  for (const mat of materials) yardFinish(mat, boxes);
+  for (const material of materials) yardFinish(material, key);
 }
 
-export function switchyardWorks(_kit, arena, root) {
+export function switchyardWorks(arena, root, key) {
   desertLight(root);
   desertLand(root);
   const batch = new T.Group();
@@ -294,7 +287,7 @@ export function switchyardWorks(_kit, arena, root) {
     .filter((b) => b.mat === 'wall')
     .map((b) => windbreak(kit, b));
   kit.flush();
-  finishBatch(batch, arena.boxes, true);
+  finishBatch(batch, key);
 
   const exterior = new T.Group();
   const scenery = sceneKit(exterior);
@@ -302,7 +295,7 @@ export function switchyardWorks(_kit, arena, root) {
   railSignals(scenery, arena.palette);
   tractionTruss(scenery, arena);
   scenery.flush();
-  finishBatch(exterior, [], false);
+  finishBatch(exterior);
   root.add(batch, exterior);
   glassPanels(root, panels);
   return { x: 0.7, y: 4.25, z: 13.31, yaw: -0.03, pitch: 0.03 };

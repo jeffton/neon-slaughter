@@ -1,6 +1,7 @@
 import * as T from 'three';
+import { keyDirection } from './key-light.js';
 
-const sunset = new T.Vector3(-0.38, 0.17, -0.91).normalize();
+const sunset = keyDirection.switchyard;
 const colors = { fog: 0x554565, sky: 0x323650, key: 0xffdfbd, rim: 0xc2d8ff };
 
 export function desertLight(root) {
@@ -8,7 +9,7 @@ export function desertLight(root) {
   root.fog = new T.FogExp2(colors.fog, 0.0058);
   root.add(new T.HemisphereLight(0xc8d7ff, 0x72667e, 1.42));
   const key = new T.DirectionalLight(colors.key, 1.19);
-  const rim = new T.DirectionalLight(colors.rim, 0.94);
+  const rim = new T.DirectionalLight(colors.rim, 0.70);
   key.position.copy(sunset).multiplyScalar(35);
   rim.position.set(9, 12, 8);
   root.add(key, rim);
@@ -29,8 +30,10 @@ export function desertLight(root) {
         float facing = max(dot(ray, sunHeading), 0.);
         vec3 dusk = vec3(.009,.016,.043);
         vec3 rim = mix(vec3(.076,.058,.12), vec3(.137,.078,.101), pow(facing, 6.));
-        vec3 sky = mix(rim, dusk, smoothstep(-.03,.52,y));
-        sky += vec3(.043,.032,.038) * pow(facing, 24.) * (1.-smoothstep(.03,.32,y));
+        vec3 sky = mix(rim * 1.32, dusk, smoothstep(-.03,.68,y));
+        sky += vec3(.099,.058,.041) * pow(facing, 14.);
+        float disc = smoothstep(.99934,.99977,facing);
+        sky += disc * vec3(.80,.54,.31);
         float stripes = sin(ray.x*7.+ray.z*4.+y*89. + sin(ray.z*4.+y*96.));
         float wisps = smoothstep(.59,.97,stripes)* smoothstep(.14,.31,y)*(1.-smoothstep(.31,.55,y));
         float fracture = smoothstep(.05,.70,sin(ray.x*19.+ray.z*7.)*.5+.5);
