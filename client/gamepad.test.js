@@ -24,13 +24,16 @@ test('life transitions keep held sticks but require a fresh jump or trigger pres
   const gamepad = bindGamepad();
   pad.buttons[0].pressed = true;
   gamepad.poll();
-  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 1, 0]);
+  const [lookX, lookY] = gamepad.controls.slice(2, 4);
+  assert.ok(lookX > 0);
+  assert.equal(lookY, 0);
+  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, lookX, lookY, 1, 0]);
   pad.buttons[7].pressed = true;
   gamepad.clearActions();
-  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 0, 0]);
+  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, lookX, lookY, 0, 0]);
   for (let frame = 0; frame < 2; frame++) {
     gamepad.poll();
-    assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 0, 0]);
+    assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, lookX, lookY, 0, 0]);
   }
   pad.buttons[0].pressed = false;
   pad.buttons[7].pressed = false;
@@ -38,5 +41,5 @@ test('life transitions keep held sticks but require a fresh jump or trigger pres
   pad.buttons[0].pressed = true;
   pad.buttons[7].pressed = true;
   gamepad.poll();
-  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, 0.4, 0, 1, 1]);
+  assert.deepEqual(gamepad.controls.slice(0, 6), [0.7, 0, lookX, lookY, 1, 1]);
 });

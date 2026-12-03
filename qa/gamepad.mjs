@@ -29,7 +29,12 @@ const fixture = `<canvas></canvas><div class="hidden" id="overlay"></div>
     connection(type, pad) {
       dispatchEvent(Object.assign(new Event('gamepad' + type), { gamepad: pad }));
     },
-    tick() { return { start: input.pollGamepad(), ...input.sample() }; },
+    tick(dt = 1 / 60) {
+      const start = input.pollGamepad();
+      input.lookWithGamepad(dt);
+      return { start, ...input.sample() };
+    },
+    invertY(value) { input.setInvertY(value); },
     sample() { return input.sample(); },
   };
 </script>`;
@@ -103,7 +108,87 @@ function simulate() {
     canvas.dispatchEvent(new PointerEvent(event, { pointerType: 'touch', pointerId: 42 }));
   }
   out.touch = tick();
+  const first = pad(0, { axes: [0, 0, 1, 0] });
+  const second = pad(1);
+  show(first, second);
+  out.firstAims = tick();
+  second.axes = [0, 0, 0.1, 0.1];
+  out.secondJitters = tick();
+  second.axes = [0, 0, 0, 0];
+  out.firstStillAims = tick();
+  second.axes = [0, 0, -0.8, 0];
+  out.secondAims = tick();
+  first.axes = [0, 0, -1, 0];
+  out.firstReverses = tick();
+  show();
+  tick();
+  const idleFirst = pad(0);
+  const idleSecond = pad(1);
+  show(idleFirst, idleSecond);
+  tick();
+  idleFirst.axes = [0, 0, 0.1, 0.1];
+  idleSecond.buttons[9].pressed = true;
+  out.jitterAndStart = tick();
   return out;
+}
+
+function simulateAim() {
+  const { pad, show, tick, sample, invertY, connection } = window.qa;
+  const controller = pad(0);
+  show(controller);
+  const aim = (x, y) => controller.axes = [0, 0, x, y];
+  const integrate = (x, y, hz = 60) => {
+    const before = tick(0);
+    aim(x, y);
+    let after;
+    const frames = Math.round(hz / 10);
+    for (let frame = 0; frame < frames; frame++) after = tick(1 / hz);
+    aim(0, 0);
+    return { yaw: (after.yaw - before.yaw) * hz / frames, pitch: (after.pitch - before.pitch) * hz / frames };
+  };
+  const neutral = integrate(0.09, -0.09);
+  const diagonal = integrate(0.5 / Math.SQRT2, 0.5 / Math.SQRT2);
+  const smallDiagonal = integrate(0.12, -0.12);
+  const medium = integrate(0.5, 0);
+  const full = integrate(1, 0);
+  const squareCorner = integrate(1, -1);
+  const yawAtRates = [30, 60, 120, 144].map(hz => integrate(0.5, 0, hz).yaw);
+  aim(0.6, 0.05);
+  const heldPose = tick();
+  connection('disconnected', controller);
+  aim(0.6, -0.05);
+  const stale = tick();
+  aim(0, 0);
+  tick();
+  aim(0.6, 0.05);
+  const resumed = tick();
+  const sampled = sample();
+  aim(0, 0);
+  const released = tick();
+  const normal = integrate(0.5, 0.5);
+  invertY(true);
+  const inverted = integrate(0.5, 0.5);
+  return { neutral, diagonal, smallDiagonal, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted };
+}
+
+function verifyAim({ neutral, diagonal, smallDiagonal, medium, full, squareCorner, yawAtRates, heldPose, stale, resumed, sampled, released, normal, inverted }) {
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-10, `${a} vs ${b}`);
+  const pitchScale = -full.yaw / squareCorner.pitch / Math.SQRT2;
+  assert.deepEqual(neutral, { yaw: 0, pitch: 0 });
+  assert.ok(smallDiagonal.yaw < 0 && smallDiagonal.yaw > medium.yaw);
+  near(diagonal.yaw * Math.SQRT2, medium.yaw);
+  near(diagonal.pitch * pitchScale, diagonal.yaw);
+  near(Math.hypot(squareCorner.yaw, squareCorner.pitch * pitchScale), -full.yaw);
+  assert.ok(full.yaw < medium.yaw);
+  for (const speed of yawAtRates) near(speed, medium.yaw);
+  near(stale.yaw, heldPose.yaw);
+  assert.ok(resumed.yaw < stale.yaw);
+  near(sampled.yaw, resumed.yaw);
+  near(released.yaw, sampled.yaw);
+  near(released.pitch, sampled.pitch);
+  assert.ok(inverted.pitch > 0 && normal.pitch < 0);
+  near(inverted.pitch, -normal.pitch);
+  near(inverted.yaw, normal.yaw);
 }
 
 function verify(traces) {
@@ -132,14 +217,24 @@ function verify(traces) {
   assert.deepEqual(flat(traces.keyboardMouse), [-0.5 / mixedLength, 1 / mixedLength, true, false]);
   assert.equal(traces.touch.firePressed, true);
   assert.equal(traces.touch.x, -0.5);
+  const firstTurn = traces.firstAims.yaw - traces.touch.yaw;
+  assert.ok(firstTurn < 0);
+  assert.ok(Math.abs(traces.secondJitters.yaw - traces.firstAims.yaw - firstTurn) < 1e-10);
+  assert.ok(Math.abs(traces.firstStillAims.yaw - traces.secondJitters.yaw - firstTurn) < 1e-10);
+  assert.ok(traces.secondAims.yaw > traces.firstStillAims.yaw);
+  assert.ok(Math.abs(traces.firstReverses.yaw - traces.secondAims.yaw + firstTurn) < 1e-10);
+  assert.equal(traces.jitterAndStart.start, true);
+  assert.equal(traces.jitterAndStart.yaw, traces.firstReverses.yaw);
 }
 
 async function playwright(engine, origin) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage();
-    await page.goto(origin);
-    verify(await page.evaluate(simulate));
+    for (const [run, check] of [[simulate, verify], [simulateAim, verifyAim]]) {
+      await page.goto(origin);
+      check(await page.evaluate(run));
+    }
     return `${engine.name()} ${browser.version()}`;
   } finally {
     await browser.close();
@@ -160,10 +255,12 @@ async function webDriver(address, origin) {
   const { sessionId, capabilities } = await request('POST', '/session', { capabilities: { alwaysMatch: {} } });
   const session = `/session/${sessionId}`;
   try {
-    await request('POST', `${session}/url`, { url: origin });
-    await until('controller fixture modules loaded', () =>
-      request('POST', `${session}/execute/sync`, { script: 'return Boolean(window.qa);', args: [] }));
-    verify(await request('POST', `${session}/execute/sync`, { script: `return (${simulate})();`, args: [] }));
+    for (const [run, check] of [[simulate, verify], [simulateAim, verifyAim]]) {
+      await request('POST', `${session}/url`, { url: origin });
+      await until('controller fixture modules loaded', () =>
+        request('POST', `${session}/execute/sync`, { script: 'return Boolean(window.qa);', args: [] }));
+      check(await request('POST', `${session}/execute/sync`, { script: `return (${run})();`, args: [] }));
+    }
     return `${capabilities.browserName} ${capabilities.browserVersion}`;
   } finally {
     await request('DELETE', session);
@@ -188,7 +285,7 @@ const origin = `http://127.0.0.1:${server.address().port}`;
 const webkitDriver = process.env.GAMEPAD_WEBKIT_WEBDRIVER;
 try {
   for (const run of [() => playwright(chromium, origin), () => webkitDriver ? webDriver(webkitDriver, origin) : playwright(webkit, origin)]) {
-    console.log(`${await run()}: simulated pad lifecycle and mixed input passed without reload`);
+    console.log(`${await run()}: simulated pad lifecycle, frame-rate-independent aim and mixed input passed`);
   }
 } finally {
   server.close();

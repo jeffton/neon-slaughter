@@ -304,9 +304,11 @@ function frame(now) {
     if (spawnView.cue) audio.respawn();
     spawnView = undefined;
   }
+  const controlling = net && viewReady && overlay.classList.contains("hidden");
+  if (controlling) input.lookWithGamepad(dt);
   while (acc >= 1 / 60) {
     if (net && viewReady) {
-      const command = overlay.classList.contains("hidden")
+      const command = controlling
         ? input.sample()
         : { ...input.angles, x: 0, z: 0, jump: false, fire: false };
       net.step(command);

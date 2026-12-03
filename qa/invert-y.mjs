@@ -34,6 +34,14 @@ async function play(client, mobile) {
   assert.equal(client.player().pitch, 0, 'spawn itself is not inverted');
 }
 
+async function controller(client) {
+  const before = client.player();
+  await client.pad([0, 0, 0.55, 0.60]);
+  const aim = await heard(client, before, 0.06, 0.07);
+  await client.pad();
+  return aim;
+}
+
 async function desktop(client) {
   const { page } = client;
   await play(client, false);
@@ -44,12 +52,9 @@ async function desktop(client) {
     const p = client.player();
     return p?.ack >= centeredAt + 3 && p;
   });
-  await page.mouse.move(537, 310);
+  await page.mouse.move(537, 310, { steps: 4 });
   const mouse = await heard(client, before, 0.08, 0.1);
-  const padStart = client.player();
-  await client.pad([0, 0, 0.55, 0.60]);
-  const pad = await heard(client, padStart, 0.06, 0.07);
-  await client.pad();
+  const pad = await controller(client);
   await page.evaluate(() => document.exitPointerLock());
   await page.getByRole('button', { name: 'RESUME' }).waitFor();
   assert.equal(await page.getByRole('checkbox', { name: 'Invert Y' }).isVisible(), false);
@@ -57,13 +62,17 @@ async function desktop(client) {
 }
 
 async function touch(client) {
-  await play(client, true);
   const swipe = startTouch(client);
   const before = client.player();
   await swipe('touchStart', 1, 264, 245);
   await swipe('touchMove', 1, 311, 289);
   await swipe('touchEnd', 1);
-  return { touch: await heard(client, before, 0.15, 0.2) };
+  return heard(client, before, 0.15, 0.2);
+}
+
+async function mobileAim(client) {
+  await play(client, true);
+  return { touch: await touch(client), pad: await controller(client) };
 }
 
 try {
@@ -74,7 +83,7 @@ try {
   const results = {};
   for (const [name, mobile, viewport, aim] of [
     ['desktop', false, { width: 960, height: 540 }, desktop],
-    ['mobile', true, { width: 390, height: 640 }, touch],
+    ['mobile', true, { width: 390, height: 640 }, mobileAim],
   ]) {
     const client = await openClient(browser, origin, name, viewport, { mobile });
     const { page } = client;
@@ -124,10 +133,11 @@ try {
     await blocked.page.locator('#start:not([disabled])').waitFor();
     assert.equal(await blocked.page.getByRole('checkbox', { name: 'Invert Y' }).isChecked(), false);
     await blocked.page.locator('.invert-option').tap();
+    await play(blocked, true);
     const temporary = await touch(blocked);
-    assert.ok(temporary.touch.pitch > 0, `${mode} does not block gameplay or in-session inversion`);
+    assert.ok(temporary.pitch > 0, `${mode} does not block gameplay or in-session inversion`);
     assert.deepEqual(blocked.errors, []);
-    results[mode] = temporary;
+    results[mode] = { touch: temporary };
     await blocked.context.close();
   }
   await writeFile(join(output, 'invert-y.json'), JSON.stringify(results, null, 2) + '\n');

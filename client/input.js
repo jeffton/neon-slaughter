@@ -2,6 +2,9 @@ import { bindGamepad } from "./gamepad.js";
 import { bindTouch } from "./touch.js";
 import { WALK_DEAD_ZONE } from "../shared/motion.js";
 
+const PAD_YAW_SPEED = 6.6;
+const PAD_PITCH_SPEED = 5.2;
+
 export function createInput(canvas) {
   const gamepad = bindGamepad();
   const keys = new Set();
@@ -89,10 +92,13 @@ export function createInput(canvas) {
       if (gamepad.jumpPressed && document.querySelector("#overlay").classList.contains("hidden")) jumpPulse = true;
       return start;
     },
+    lookWithGamepad(dt) {
+      const [, , lookX = 0, lookY = 0] = gamepad.controls;
+      yaw -= lookX * PAD_YAW_SPEED * dt;
+      movePitch(lookY * PAD_PITCH_SPEED * dt);
+    },
     sample() {
-      const [walkX = 0, walkY = 0, lookX = 0, lookY = 0, , padFire] = gamepad.controls;
-      yaw -= lookX * 0.045;
-      movePitch(lookY * 0.035);
+      const [walkX = 0, walkY = 0, , , , padFire] = gamepad.controls;
       let x =
           tx +
           (keys.has("KeyD") ? 1 : 0) -

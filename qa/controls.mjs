@@ -98,11 +98,12 @@ export async function controller(client) {
     const p = client.player();
     return p?.life === start.life && distance(start, p) > 1 && p;
   });
+  const first = client.inputs.length;
   const yaw = client.inputs.at(-1).yaw;
   await client.pad([0, 0, -0.45, 0.34], { 0: 1 });
   const look = await until('controller right stick and A reach simulation', () => {
-    const input = client.inputs.at(-1);
-    return Math.abs(input.yaw - yaw) > 0.12 && input.jump && input;
+    const recent = client.inputs.slice(first);
+    return recent.some(input => input.jump) && recent.find(input => Math.abs(input.yaw - yaw) > 0.12);
   });
   await client.pad();
   return { meters: distance(start, moved), shot, look };
