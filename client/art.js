@@ -272,9 +272,11 @@ export function buildArena(scene, { textureMaps = true } = {}) {
     glow(color, s * 7, 2.856, s * 10.5, 2.5, 0.035, 0.12, { face: [0, -1, 0], reach: 4.7, power: .40 });
     glow(color, s * 7, 1.235, s * 7.62, 3.3, 0.045, 0.08, { face: [0, 0, -s], reach: 3.1, power: .24 });
     if (textureMaps) factoryPrint(scene, s * 15.79, s > 0);
+    const wallPanel = s < 0 ? 0x3f334e : 0x2a3d4b;
+    const wallRib = s < 0 ? 0x53416a : 0x385569;
     for (const z of [-12, -6, 6, 12]) {
-      bar(beam, s * 19.89, 3.8, z, 0.24, 7.6, 2.5);
-      for (let j = 0; j < 9; j++) bar(steel, s * 19.74, 0.65 + j * 0.65, z, 0.12, 0.23, 2.32);
+      bar(wallPanel, s * 19.89, 3.8, z, 0.24, 7.6, 2.5);
+      for (let j = 0; j < 9; j++) bar(wallRib, s * 19.74, 0.65 + j * 0.65, z, 0.12, 0.23, 2.32);
       glow(color, s * 19.65, 5.76, z, 0.04, 0.1, 2.36, { face: [-s, 0, 0], reach: 3, power: .18 });
       bar(copper, s * 19.78, 4.6, z + 2.4, 0.25, 9.2, 0.38);
       glow(color, s * 19.63, 4.6, z + 2.4, 0.055, 8.8, 0.085,

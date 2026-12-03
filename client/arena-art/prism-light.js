@@ -6,7 +6,7 @@ const chamberWash = `
   float daylight = facing > .035 ? arcSun(n) * (arcBand(facing, .10) * .45 + arcBand(facing, .51) * .34) : 0.;
   vec3 shade = mix(vec3(.65,.71,.83), vec3(.77,.84,.96), smoothstep(-.8,.7,n.y));
   outgoingLight *= shade + daylight * vec3(1.10, .93, .73);
-  outgoingLight += diffuseColor.rgb * (.04 * (1. - smoothstep(-1., -.1, n.y)));
+  outgoingLight += diffuseColor.rgb * (.11 * (1. - smoothstep(-1., -.1, n.y)));
   outgoingLight += fixtureLight(arcWorld, n).rgb * (.52 + .48 * sqrt(diffuseColor.rgb));
   #include <opaque_fragment>
 `;
