@@ -7,7 +7,8 @@ export const keyDirection = {
 };
 
 const resolution = 1024;
-const depthMaterial = new T.MeshDepthMaterial({ side: T.FrontSide });
+const depthMaterial = new T.MeshDepthMaterial();
+const twoSidedDepth = new T.MeshDepthMaterial({ side: T.DoubleSide });
 const dispatchFixtures = [new T.Plane(new T.Vector3(0, -1, 0), 8.32)];
 
 function keyCamera(arena) {
@@ -38,13 +39,12 @@ const fragment = `
   float arcSun(vec3 n) {
     vec3 uvz = (arcProjection * vec4(arcWorld + n * .034 + arcDirection * .037, 1.)).xyz * .5 + .5;
     if (any(lessThan(uvz.xy, vec2(0.))) || any(greaterThan(uvz.xy, vec2(1.)))) return 1.;
-    vec2 h = vec2(1.65, 0.) / ${resolution}.;
-    float light = texture(arcDepth, uvz) * .28;
-    light += .18 * texture(arcDepth, uvz + vec3( h, 0.));
-    light += .18 * texture(arcDepth, uvz - vec3( h, 0.));
-    light += .18 * texture(arcDepth, uvz + vec3( h.yx, 0.));
-    light += .18 * texture(arcDepth, uvz - vec3( h.yx, 0.));
-    return smoothstep(.16, .86, light);
+    vec2 h = vec2(1.30) / ${resolution}.;
+    float light = texture(arcDepth, uvz + vec3(h.x, h.y, 0.));
+    light += texture(arcDepth, uvz + vec3(h.x, -h.y, 0.));
+    light += texture(arcDepth, uvz + vec3(-h.x, h.y, 0.));
+    light += texture(arcDepth, uvz - vec3(h, 0.));
+    return smoothstep(.12, .88, light * .25);
   }
   float arcBand(float value, float split) {
     return smoothstep(split - .065, split + .065, value);
@@ -75,14 +75,17 @@ function installKeyShader(material, uniforms) {
 function drawCasters(renderer, target, root, camera, cut) {
   const parent = root.parent;
   const scene = new T.Scene();
-  scene.overrideMaterial = depthMaterial;
-  const hidden = [];
+  const hidden = [], casters = [];
   root.traverse(mesh => {
     if (!mesh.isMesh || !mesh.visible) return;
     const material = mesh.material;
-    if ((material.isMeshStandardMaterial || material.isMeshLambertMaterial) && !material.transparent) return;
-    hidden.push(mesh);
-    mesh.visible = false;
+    if ((material.isMeshStandardMaterial || material.isMeshLambertMaterial) && !material.transparent) {
+      casters.push([mesh, material]);
+      mesh.material = mesh.customDepthMaterial ?? (material.side === T.DoubleSide ? twoSidedDepth : depthMaterial);
+    } else {
+      hidden.push(mesh);
+      mesh.visible = false;
+    }
   });
   scene.add(root);
   const previous = renderer.getRenderTarget();
@@ -94,6 +97,7 @@ function drawCasters(renderer, target, root, camera, cut) {
   } finally {
     renderer.clippingPlanes = clipping;
     renderer.setRenderTarget(previous);
+    for (const [mesh, material] of casters) mesh.material = material;
     for (const mesh of hidden) mesh.visible = true;
     parent.add(root);
   }

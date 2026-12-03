@@ -64,9 +64,9 @@ function coat(material, field, box) {
         paper *= mix(0.96, 1.0, alternate) * mix(0.75, 1.0, line);
       }
       float facing = dot(n, arcDirection);
-      float key = arcSun(n);
       float fixture = max(field.r, max(field.g, field.b));
       float lightGrade = arcBand(facing, .04);
+      float key = lightGrade > 0. ? arcSun(n) : 0.;
       float topGrade = arcBand(facing, .56);
       vec3 tone = mix(vec3(.33, .39, .57), vec3(.52, .60, .81), smoothstep(-.86, .65, n.y));
       tone += key * (lightGrade * vec3(.36, .34, .33) + topGrade * vec3(.47, .38, .32));

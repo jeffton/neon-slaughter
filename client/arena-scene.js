@@ -33,6 +33,7 @@ function releaseView({ root, field, originalMaterials = [] }) {
     if (mesh.isInstancedMesh) mesh.dispose();
     if (!dispatchGeometry.has(mesh.geometry)) geometries.add(mesh.geometry);
     materials.add(mesh.material);
+    if (mesh.customDepthMaterial) materials.add(mesh.customDepthMaterial);
     if (mesh.material.map) textures.add(mesh.material.map);
   });
   for (const resource of [...geometries, ...materials, ...textures]) resource.dispose();

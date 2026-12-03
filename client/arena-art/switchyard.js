@@ -23,35 +23,36 @@ const buff = 0xa88f71;
 
 function yardFinish(material, key) {
   material.customProgramCacheKey = () => key ? 'switchyard-print' : 'switchyard-distance';
+  const position = key ? 'arcWorld' : 'stone';
   material.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
-        '#include <common>\nvarying vec3 stone;\nvarying vec2 tex;',
+        '#include <common>\n' + (key ? '' : 'varying vec3 stone;\n') + 'varying vec2 tex;',
       )
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
-        stone = (modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;
+        ${key ? '' : 'stone = (modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz;'}
         tex = uv;`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-      varying vec3 stone;
+      ${key ? '' : 'varying vec3 stone;'}
       varying vec2 tex;`,
       )
       .replace(
         '#include <opaque_fragment>',
         `
-        vec3 p = stone;
+        vec3 p = ${position};
         vec3 n = normalize(inverseTransformDirection(normal, viewMatrix));
         vec3 direction = ${key ? 'arcDirection' : 'normalize(vec3(-.45,.48,-.76))'};
         float incidence = dot(n, direction);
         float openSky = smoothstep(-.95, .7, n.y);
-        float visibility = ${key ? 'arcSun(n)' : '1.'};
         float sunlit = smoothstep(.025,.16,incidence);
+        float visibility = ${key ? 'sunlit > 0. ? arcSun(n) : 0.' : '1.'};
         float strong = smoothstep(.38,.57,incidence);
         vec3 ink = diffuseColor.rgb * (mix(vec3(.48,.53,.74),vec3(.77,.85,1.05),openSky)
           + visibility * (sunlit * vec3(.53,.43,.27) + strong * vec3(.57,.40,.22)));

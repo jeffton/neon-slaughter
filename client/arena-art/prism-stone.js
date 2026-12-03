@@ -9,14 +9,30 @@ const finishes = {
   ...landmarkFinishes,
 };
 
-const workshop = `
-  varying vec3 worldPt, localPt, span;
-  flat varying float finishKind;
+const wallShape = `
   float bevelRect(vec2 p, vec2 b, float r) {
     r=min(r,min(b.x,b.y));
     vec2 q=abs(p)-b+r;
     return length(max(q,0.))+min(max(q.x,q.y),0.)-r;
   }
+  vec2 panelUV(vec3 p, vec2 dimensions) {
+    float u=dimensions.x>dimensions.y?p.x:p.z;
+    return vec2(mod(u+4.,8.)-4.,p.y-4.65);
+  }
+  float displayWindow(vec2 uv) { return bevelRect(uv+vec2(0.,-.39),vec2(3.21,1.94),.73); }
+`;
+
+const annex = bounds => `
+  bool isAnnex(vec3 p) {
+    return (p.z < -${(bounds.z - 0.1).toFixed(2)} && abs(p.x)<3.8) ||
+      (p.x < -${(bounds.x - 0.1).toFixed(2)} && abs(p.z+8.)<3.8);
+  }
+`;
+
+const workshop = `
+  varying vec3 worldPt, localPt, span;
+  flat varying float finishKind;
+  ${wallShape}
   float inside(float d){return 1.-smoothstep(-max(.003,fwidth(d)),max(.003,fwidth(d)),d);}
   float linework(float d,float w){return inside(abs(d)-w);}
   ${landmarkPaint}
@@ -47,9 +63,9 @@ const paint = bounds => `
     base+=vec3(.29,.52,.085)*inside(race-.036)*fade;
   } else if(max(span.x,span.z)>30. && !cap){
     float u=span.x>span.z?p.x:p.z;
-    vec2 uv=vec2(mod(u+4.,8.)-4.,p.y-4.65);
+    vec2 uv=panelUV(p,span.xz);
     float casing=bevelRect(uv,vec2(3.64,2.92),.54);
-    float window=bevelRect(uv+vec2(0.,-.39),vec2(3.21,1.94),.73);
+    float window=displayWindow(uv);
     base*=.76+.16*smoothstep(.0,3.,p.y);
     base=mix(base,vec3(.024,.045,.036),inside(casing));
     base+=vec3(.038,.061,.062)*linework(casing+.13,.055);
@@ -60,7 +76,6 @@ const paint = bounds => `
     vec3 chamber=mix(vec3(.009,.035,.031),vec3(.024,.249,.136),glow+.16*smoothstep(-1.,1.,glass.y));
     chamber*=.58+.42*smoothstep(.08,.13,rib);
     chamber+=vec3(.036,.114,.050)*inside(abs(uv.y+.46+.19*uv.x)-.10);
-    bool annex=(p.z < -${(bounds.z - 0.1).toFixed(2)} && abs(p.x)<3.8) || (p.x < -${(bounds.x - 0.1).toFixed(2)} && abs(p.z+8.)<3.8);
     float bay=floor((u+4.)/8.);
     if(mod(abs(bay),2.)>.5){
       float louver=fract((uv.y+.14*uv.x)*1.75);
@@ -71,7 +86,7 @@ const paint = bounds => `
     float sill=bevelRect(uv-vec2(.64,-2.35),vec2(2.24,.19),.10);
     base=mix(base,vec3(.050,.063,.058)*(1.+.58*step(.45,fract(uv.x*3.2))),inside(sill));
     base*=1.-.34*inside(abs(p.y-.83)-.035);
-    if(annex && window<0.) discard;
+    if(isAnnex(p) && window<0.) discard;
   } else if(finishKind==-1. || finishKind==-2.){
     bool alongX=span.x<span.z;
     float transverse=cap?(alongX?q.y:q.x):q.x;
@@ -102,6 +117,31 @@ const paint = bounds => `
   diffuseColor.rgb=base;
 `;
 
+function vaultDepth(bounds) {
+  const material = new T.MeshDepthMaterial();
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 wallPoint; flat varying vec2 dimensions;')
+      .replace('#include <project_vertex>', `
+        #include <project_vertex>
+        wallPoint = (instanceMatrix * vec4(transformed,1.)).xyz;
+        dimensions = vec2(instanceMatrix[0].x,instanceMatrix[2].z);
+      `);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `
+        #include <common>
+        varying vec3 wallPoint;
+        flat varying vec2 dimensions;
+        ${wallShape}${annex(bounds)}
+      `)
+      .replace('#include <clipping_planes_fragment>', `
+        #include <clipping_planes_fragment>
+        if (max(dimensions.x,dimensions.y)>30. && isAnnex(wallPoint) && displayWindow(panelUV(wallPoint,dimensions))<0.) discard;
+      `);
+  };
+  return material;
+}
+
 export function vaultSurfaces(root, arena, bounds) {
   const geometry = new T.BoxGeometry();
   const bench = arena.boxes.find(({ mat }) => mat === 'eastBench');
@@ -120,11 +160,11 @@ export function vaultSurfaces(root, arena, bounds) {
       finishKind=kind;localPt=position;span=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\n' + workshop)
+      .replace('#include <common>', '#include <common>\n' + workshop + annex(bounds))
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + paint(bounds));
   };
   const mesh = new T.InstancedMesh(geometry, material, arena.boxes.length);
-  mesh.userData.arenaContact = true;
+  mesh.customDepthMaterial = vaultDepth(bounds);
   const t = new T.Object3D();
   arena.boxes.forEach((box, i) => {
     const { x, y, z, w, h, d, mat } = box;

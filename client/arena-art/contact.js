@@ -8,22 +8,12 @@ function addContact(material, uniforms) {
   material.onBeforeCompile = function (shader, renderer) {
     compile.call(this, shader, renderer);
     Object.assign(shader.uniforms, uniforms);
-    shader.vertexShader = shader.vertexShader.replace('#include <project_vertex>', `
-      #include <project_vertex>
-      vec4 contactPosition = vec4(transformed, 1.0);
-      #ifdef USE_INSTANCING
-        contactPosition = instanceMatrix * contactPosition;
-      #endif
-      contactPoint = (modelMatrix * contactPosition).xyz;
-    `).replace('#include <common>', '#include <common>\nvarying vec3 contactPoint;');
     shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `
-      vec3 contactNormal = normalize(inverseTransformDirection(normal, viewMatrix));
-      vec3 contactUVW = (contactPoint + contactNormal * 0.18 - contactOrigin) / contactSpan;
+      vec3 contactUVW = (arcWorld + n * 0.18 - contactOrigin) / contactSpan;
       outgoingLight *= 1.0 - texture(contactVolume, contactUVW).r;
       #include <opaque_fragment>
     `).replace('#include <common>', `
       #include <common>
-      varying vec3 contactPoint;
       uniform highp sampler3D contactVolume;
       uniform vec3 contactOrigin, contactSpan;
     `);
