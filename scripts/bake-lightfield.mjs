@@ -9,6 +9,7 @@ import { fixtureStorage, lightHeader } from '../client/arena-art/light-volume.js
 import { createOcclusion } from './light-bake/occlusion.mjs';
 import { bakeIrradiance } from './light-bake/irradiance.mjs';
 import { dispatchAmbient } from './light-bake/dispatch-ambient.mjs';
+import { packRoomContact } from './light-bake/room-contact.mjs';
 
 function serialize({ size, min, span, data }) {
   const header = Buffer.alloc(lightHeader);
@@ -31,6 +32,7 @@ for (const arena of arenas.filter(arena => !selected.length || selected.includes
   else buildNewArena(root, arena);
   const fixtures = arenaFixtures(root);
   const field = bakeIrradiance(arena, fixtures, createOcclusion(root), dispatch ? dispatchAmbient(arena.boxes) : null);
+  if (!dispatch) packRoomContact(arena, field);
   const bytes = serialize(field);
   const target = new URL(`${arena.id}.bin`, directory);
   if (check) {

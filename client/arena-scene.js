@@ -3,7 +3,6 @@ import { arenas } from '../shared/arena.js';
 import { buildArena, dispatchGeometry } from './art.js';
 import { finishArena } from './finish.js';
 import { buildNewArena } from './arena-art/index.js';
-import { attachArenaContact } from './arena-art/contact.js';
 import { createKeyLighting } from './arena-art/key-light.js';
 import { loadLightVolume } from './arena-art/light-volume.js';
 
@@ -16,7 +15,7 @@ async function createView(arena, key) {
   if (arena.id !== 'dispatch') {
     const { camera, finish } = buildNewArena(root, arena);
     finish(key, volume);
-    return { root, key, camera, volume, contact: attachArenaContact(root, arena) };
+    return { root, key, camera, volume };
   }
 
   buildArena(root);
@@ -26,7 +25,7 @@ async function createView(arena, key) {
   return { root, key, camera: dispatchCamera, volume, originalMaterials };
 }
 
-function releaseView({ root, volume, contact, originalMaterials = [] }) {
+function releaseView({ root, volume, originalMaterials = [] }) {
   const geometries = new Set();
   const materials = new Set(originalMaterials);
   const textures = new Set();
@@ -41,7 +40,6 @@ function releaseView({ root, volume, contact, originalMaterials = [] }) {
   });
   for (const resource of [...geometries, ...materials, ...textures]) resource.dispose();
   volume.dispose();
-  contact?.dispose();
 }
 
 export async function createArenaViews(scene, renderer) {

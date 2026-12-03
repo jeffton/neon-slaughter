@@ -6,7 +6,7 @@ const surfaceRadius = 4 * Math.max(...spacing);
 const surfaceRadius2 = surfaceRadius * surfaceRadius;
 const receiverOffset = .014;
 
-function fixturePlane(arena, solids) {
+export function fixturePlane(arena, solids) {
   const floor = arena.boxes.find(box => box.mat === 'floor');
   const skirt = { dispatch: .7, switchyard: 4.5, prism: 3.2 }[arena.id];
   const min = [

@@ -3,9 +3,11 @@ import test from 'node:test';
 import * as T from 'three';
 import { arenaFixtures } from '../../client/arena-art/fixtures.js';
 import { sceneKit } from '../../client/arena-art/surfaces.js';
+import { arenaById } from '../../shared/arena.js';
 import { fixtureStorage, lightRows, lightSideOffsets } from '../../client/arena-art/light-volume.js';
 import { createOcclusion } from './occlusion.mjs';
 import { bakeIrradiance, spacing } from './irradiance.mjs';
+import { packRoomContact } from './room-contact.mjs';
 
 const floor = { x: 0, y: -.25, z: 0, w: 10, h: .5, d: 10, mat: 'floor' };
 const arena = { id: 'dispatch', boxes: [floor] };
@@ -70,6 +72,20 @@ test('a ceiling close to a strip receives the light on its real underside betwee
   const empty = bakeIrradiance(arena, fixtures, { ...occlusion, surface: () => Infinity });
   assert.equal(blue(empty, [-.62, 2.835, 0], 3), 0);
   assert.ok(blue(precise, [-.62, 2.835, 0], 3) > .005);
+});
+
+test('existing contact occlusion is packed without altering the fixture colors', () => {
+  const arena = arenaById('prism');
+  const box = arena.boxes.find(box => box.mat === 'iris');
+  const size = [3, 3, 3];
+  const min = [box.x - box.w / 2 - 1.23, -.17, box.z - .21];
+  const span = spacing.map((step, i) => step * size[i]);
+  const data = new Uint8Array(3 * 3 * 3 * 6 * 4).fill(83);
+  packRoomContact(arena, { data, min, size, span });
+  assert.ok(data.every((value, i) => i % 4 === 3 || value === 83));
+  const lobe = lightSideOffsets(size)[2];
+  const alpha = x => data[(lobe + x) * 4 + 3];
+  assert.ok(alpha(2) > alpha(0));
 });
 
 test('fixture storage round trips the channel and depth boundaries', () => {

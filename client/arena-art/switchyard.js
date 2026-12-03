@@ -58,7 +58,8 @@ function yardFinish(material, key, volume) {
         float strong = smoothstep(.38,.57,incidence);
         vec3 ink = diffuseColor.rgb * (mix(vec3(.48,.53,.74),vec3(.77,.85,1.05),openSky)
           + visibility * (sunlit * vec3(.53,.43,.27) + strong * vec3(.57,.40,.22)));
-        ink += fixtureLight(p, n).rgb * (.57 + .43 * sqrt(diffuseColor.rgb));
+        vec4 field = fixtureLight(p, n);
+        ink += field.rgb * (.57 + .43 * sqrt(diffuseColor.rgb));
         if (abs(p.y) < .012 && n.y > .9) {
           vec2 tiled = (p.xz+vec2(1.2,.85))/vec2(2.4,3.35);
           vec2 edge = abs(fract(tiled)-.5);
@@ -77,7 +78,7 @@ function yardFinish(material, key, volume) {
         ink *= 1.-wear*.31;
         vec2 stroke = min(tex,1.-tex)/max(fwidth(tex),vec2(.0001));
         float seam = 1.-smoothstep(.34,1.10,min(stroke.x,stroke.y));
-        outgoingLight = mix(ink,ink*.51,seam*.56);
+        outgoingLight = mix(ink,ink*.51,seam*.56)${key ? ' * (1. - field.a)' : ''};
         #include <opaque_fragment>`,
       );
   };
@@ -261,7 +262,6 @@ function finishBatch(batch, volume, key) {
   for (const mesh of batch.children) {
     if (!mesh.material.isMeshStandardMaterial) continue;
     materials.add(mesh.material);
-    if (key) mesh.userData.arenaContact = true;
   }
   for (const material of materials) yardFinish(material, key, volume);
 }
