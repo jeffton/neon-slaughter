@@ -10,14 +10,15 @@ const fixture = `<canvas></canvas><div class="hidden" id="overlay"></div>
 <script type="module">
   import { createInput } from '/input.js';
   const canvas = document.querySelector('canvas');
-  const input = createInput(canvas);
+  const modes = [];
+  const input = createInput(canvas, mode => modes.push(mode));
   input.start(false);
   let pads = [];
   let hidden = false;
   Object.defineProperty(navigator, 'getGamepads', { value: () => pads });
   Object.defineProperty(document, 'hidden', { get: () => hidden });
   window.qa = {
-    canvas, input,
+    canvas, input, modes,
     pad(index, { id = 'Controller', axes = [0, 0, 0, 0], down = [], connected = true } = {}) {
       return { index, id, axes, connected, buttons: Array.from({length: 17}, (_, i) => ({ pressed: down.includes(i) })) };
     },
@@ -182,6 +183,50 @@ function verifyRumble(calls) {
     'injury wins overlap; blur, hidden, respawn and disconnect stop the motor; unsupported pad stays silent');
 }
 
+function simulateHybrid() {
+  const { canvas, input, modes, pad, show, tick, visibility } = window.qa;
+  const calls = [];
+  const controller = pad(0, { down: [8] });
+  controller.vibrationActuator = {
+    effects: [],
+    playEffect() { calls.push('requested'); return new Promise(resolve => this.complete = resolve); },
+    async reset() { calls.push('reset'); this.complete('preempted'); },
+  };
+  Object.defineProperty(navigator, 'vibrate', { value: ms => { calls.push(ms); return true; } });
+  show(controller);
+  tick();
+  controller.buttons[8].pressed = false;
+  tick();
+  input.haptics.shot('stitch');
+  visibility(true);
+  tick();
+  visibility(false);
+  tick();
+  dispatchEvent(new Event('blur'));
+  tick();
+  dispatchEvent(new Event('focus'));
+  tick();
+  canvas.setPointerCapture = () => {};
+  const touch = type => canvas.dispatchEvent(new PointerEvent(type, {
+    bubbles: true, pointerId: 7, pointerType: 'touch',
+  }));
+  touch('pointerdown');
+  tick();
+  controller.buttons[0].pressed = true;
+  const jump = tick();
+  touch('pointerup');
+  const tap = tick();
+  if (tap.firePressed) input.haptics.shot('stitch');
+  tick();
+  return { calls, modes, jump: jump.jump, fired: tap.firePressed };
+}
+
+function verifyHybrid({ calls, modes, jump, fired }) {
+  assert.deepEqual(modes, ['gamepad', 'touch'], 'View selects controller; focus and held touch do not flicker');
+  assert.ok(jump && fired);
+  assert.deepEqual(calls, ['requested', 'reset', 22], 'cancel pending rumble; hybrid tap fires on phone');
+}
+
 function simulateAim() {
   const { pad, show, tick, sample, invertY, connection } = window.qa;
   const controller = pad(0);
@@ -278,7 +323,10 @@ function verify(traces) {
   assert.equal(traces.jitterAndStart.yaw, traces.firstReverses.yaw);
 }
 
-const scenarios = [[simulate, verify], [simulateAim, verifyAim], [simulateRumble, verifyRumble]];
+const scenarios = [
+  [simulate, verify], [simulateAim, verifyAim],
+  [simulateRumble, verifyRumble], [simulateHybrid, verifyHybrid],
+];
 
 async function playwright(engine, origin) {
   const browser = await engine.launch();

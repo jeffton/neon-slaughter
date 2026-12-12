@@ -25,6 +25,7 @@ export function createInput(canvas, onMode) {
     pitch = 0,
     fire = false,
     firePulse = false,
+    touchShot = false,
     jumpPulse = false,
     touchJumpPulse = false,
     active = false,
@@ -65,7 +66,7 @@ export function createInput(canvas, onMode) {
       yaw -= dx * 0.006;
       movePitch(dy * 0.006);
     },
-    shoot() { firePulse = true; },
+    shoot() { touchShot = true; },
     move(x, z) { tx = x; tz = z; },
     jump(down, cancelled) {
       if (down || cancelled) touchJumpPulse = down;
@@ -75,7 +76,7 @@ export function createInput(canvas, onMode) {
     haptics.stop();
     touch.clear(keepWalking);
     keys.clear();
-    fire = touchJumpPulse = jumpPulse = firePulse = false;
+    fire = touchJumpPulse = jumpPulse = firePulse = touchShot = false;
   }
   const clear = () => clearInputs(false);
   addEventListener("blur", clear);
@@ -107,7 +108,8 @@ export function createInput(canvas, onMode) {
     },
     pollGamepad() {
       const start = gamepad.poll();
-      if (gamepad.hasIntent || mode === "gamepad")
+      if (touchShot) select("touch");
+      else if (gamepad.hasIntent || mode === "gamepad")
         select(gamepad.current ? "gamepad" : undefined);
       const controls = touch.held ? "touch" : mode;
       if (controls !== shown) {
@@ -143,9 +145,9 @@ export function createInput(canvas, onMode) {
         z: magnitude > WALK_DEAD_ZONE ? z / n : 0,
         jump: active && (jumpPulse || touchJumpPulse),
         fire: active && (fire || !!padFire),
-        firePressed: active && firePulse,
+        firePressed: active && (firePulse || touchShot),
       };
-      touchJumpPulse = jumpPulse = firePulse = false;
+      touchJumpPulse = jumpPulse = firePulse = touchShot = false;
       return result;
     },
   };

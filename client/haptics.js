@@ -8,18 +8,17 @@ const cues = {
 };
 
 function report(error) {
-  console.warn("Controller vibration failed", error);
+  if (error.name !== "NotSupportedError") console.warn("Controller vibration failed", error);
 }
 
 export function createHaptics() {
   let mode, pad, motor, previous;
   let until = 0, firing = false;
 
-  function stop() {
+  function cancel() {
     if (motor) motor.reset?.().catch(report);
     else if (previous) navigator.vibrate(0);
     motor = previous = undefined;
-    firing = false;
   }
 
   function play(name) {
@@ -31,7 +30,7 @@ export function createHaptics() {
       if (!navigator.vibrate?.(cue.duration)) return;
     } else {
       const actuator = pad.vibrationActuator;
-      if (!actuator?.playEffect || (actuator.effects && !actuator.effects.includes("dual-rumble"))) return;
+      if (!actuator?.playEffect) return;
       actuator.playEffect("dual-rumble", cue).catch(report);
       motor = actuator;
     }
@@ -41,7 +40,7 @@ export function createHaptics() {
 
   return {
     select(next, controller) {
-      if (mode !== next || pad?.index !== controller?.index || pad?.id !== controller?.id) stop();
+      if (mode !== next || pad?.index !== controller?.index || pad?.id !== controller?.id) cancel();
       mode = next;
       pad = controller;
     },
@@ -55,6 +54,9 @@ export function createHaptics() {
     },
     frag() { play("frag"); },
     injury() { play("injury"); },
-    stop,
+    stop() {
+      cancel();
+      firing = false;
+    },
   };
 }

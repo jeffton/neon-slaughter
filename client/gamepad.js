@@ -32,7 +32,7 @@ function hasNewInput(values, previous) {
 }
 
 export function bindGamepad() {
-  let selected;
+  let selected, current, intent;
   let pads = new Map();
   const heldAfterDisconnect = new Map();
   const pendingActionMasks = new Map();
@@ -40,7 +40,7 @@ export function bindGamepad() {
   let rearm = false;
 
   function suspend() {
-    selected = undefined;
+    selected = intent = undefined;
     pads.clear();
     rearm = true;
   }
@@ -57,6 +57,7 @@ export function bindGamepad() {
   });
   addEventListener("gamepaddisconnected", ({ gamepad }) => {
     const { index, id } = gamepad;
+    if (current?.index === index && current.id === id) current = undefined;
     const previous = pads.get(index);
     const samePad = previous?.id === id;
     const values = samePad ? previous.values : readControls(gamepad);
@@ -88,6 +89,7 @@ export function bindGamepad() {
         return false;
       }
       const next = new Map();
+      let view;
       for (const pad of navigator.getGamepads?.() ?? []) {
         if (!pad?.connected) continue;
         const old = pads.get(pad.index);
@@ -110,9 +112,12 @@ export function bindGamepad() {
         const activityAxes = controls.map((value, i) =>
           value && (i === 2 || i === 3 ? axis(pad.axes[i]) : value)
         );
+        const viewDown = !!pad.buttons[8]?.pressed;
+        if (viewDown && !previous?.viewDown && !rearm) view = pad;
         next.set(pad.index, {
           id: pad.id,
           pad,
+          viewDown,
           values,
           controls,
           masked,
@@ -136,14 +141,20 @@ export function bindGamepad() {
         if (contender) selected = contender[0];
         else if (selected === undefined) selected = connected.find(([, pad]) => pad.aimStarted)?.[0];
       }
-      return pads.get(selected)?.start ?? false;
+      const player = pads.get(selected);
+      intent = player?.activity || player?.aimStarted ? player.pad : view;
+      if (intent) current = intent;
+      else if (current) {
+        const slot = pads.get(current.index);
+        current = slot?.id === current.id ? slot.pad : undefined;
+      }
+      return player?.start ?? false;
     },
     get current() {
-      return pads.get(selected)?.pad;
+      return current;
     },
     get hasIntent() {
-      const current = pads.get(selected);
-      return current?.activity || current?.aimStarted;
+      return Boolean(intent);
     },
     get jumpPressed() {
       return pads.get(selected)?.jumpPressed ?? false;

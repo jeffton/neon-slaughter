@@ -119,9 +119,10 @@ async function play(browser, engine) {
     await hud(false);
     await page.touchscreen.tap(420, 190);
     await hud(true);
-    await button(0, 1);
+    await button(8, 1);
     await hud(false);
-    await button(0, 0);
+    await page.locator('#scoreboard').waitFor({ state: 'visible' });
+    await button(8, 0);
     await page.evaluate(() => probe.connect(false));
     await hud(true);
     await page.evaluate(() => probe.connect(true));
