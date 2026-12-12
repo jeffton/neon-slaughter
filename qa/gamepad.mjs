@@ -17,7 +17,7 @@ const fixture = `<canvas></canvas><div class="hidden" id="overlay"></div>
   Object.defineProperty(navigator, 'getGamepads', { value: () => pads });
   Object.defineProperty(document, 'hidden', { get: () => hidden });
   window.qa = {
-    canvas,
+    canvas, input,
     pad(index, { id = 'Controller', axes = [0, 0, 0, 0], down = [], connected = true } = {}) {
       return { index, id, axes, connected, buttons: Array.from({length: 17}, (_, i) => ({ pressed: down.includes(i) })) };
     },
@@ -132,6 +132,56 @@ function simulate() {
   return out;
 }
 
+function simulateRumble() {
+  const { input, pad, show, tick, visibility, connection } = window.qa;
+  const calls = [];
+  const first = pad(0, { down: [7] });
+  const second = pad(1);
+  Object.defineProperty(navigator, 'vibrate', { value: () => { calls.push('phone'); return true; } });
+  first.vibrationActuator = {
+    async playEffect(type, cue) { calls.push(cue.duration); },
+    async reset() { calls.push('reset'); },
+  };
+  show(first, second);
+  tick();
+  input.haptics.injury();
+  input.haptics.shot('stitch');
+  input.haptics.frag();
+  dispatchEvent(new Event('blur'));
+  dispatchEvent(new Event('focus'));
+  first.buttons[7].pressed = false;
+  tick();
+  first.buttons[7].pressed = true;
+  tick();
+  input.haptics.shot('orb');
+  visibility(true);
+  visibility(false);
+  first.buttons[7].pressed = false;
+  tick();
+  first.buttons[7].pressed = true;
+  tick();
+  input.haptics.shot('fan');
+  input.clearForRespawn();
+  first.buttons[7].pressed = false;
+  tick();
+  first.buttons[7].pressed = true;
+  tick();
+  input.haptics.shot('lance');
+  connection('disconnected', first);
+  show(null, second);
+  second.buttons[7].pressed = true;
+  tick();
+  input.haptics.shot('stitch');
+  input.haptics.injury();
+  input.clear();
+  return calls;
+}
+
+function verifyRumble(calls) {
+  assert.deepEqual(calls, [90, 'reset', 62, 'reset', 50, 'reset', 38, 'reset'],
+    'injury wins overlap; blur, hidden, respawn and disconnect stop the motor; unsupported pad stays silent');
+}
+
 function simulateAim() {
   const { pad, show, tick, sample, invertY, connection } = window.qa;
   const controller = pad(0);
@@ -228,11 +278,13 @@ function verify(traces) {
   assert.equal(traces.jitterAndStart.yaw, traces.firstReverses.yaw);
 }
 
+const scenarios = [[simulate, verify], [simulateAim, verifyAim], [simulateRumble, verifyRumble]];
+
 async function playwright(engine, origin) {
   const browser = await engine.launch();
   try {
     const page = await browser.newPage();
-    for (const [run, check] of [[simulate, verify], [simulateAim, verifyAim]]) {
+    for (const [run, check] of scenarios) {
       await page.goto(origin);
       check(await page.evaluate(run));
     }
@@ -256,7 +308,7 @@ async function webDriver(address, origin) {
   const { sessionId, capabilities } = await request('POST', '/session', { capabilities: { alwaysMatch: {} } });
   const session = `/session/${sessionId}`;
   try {
-    for (const [run, check] of [[simulate, verify], [simulateAim, verifyAim]]) {
+    for (const [run, check] of scenarios) {
       await request('POST', `${session}/url`, { url: origin });
       await until('controller fixture modules loaded', () =>
         request('POST', `${session}/execute/sync`, { script: 'return Boolean(window.qa);', args: [] }));
@@ -269,7 +321,7 @@ async function webDriver(address, origin) {
 }
 
 const modules = new Map(await Promise.all([
-  ...['input', 'gamepad', 'touch'].map(name => [`/${name}.js`, `client/${name}.js`]),
+  ...['input', 'gamepad', 'touch', 'haptics'].map(name => [`/${name}.js`, `client/${name}.js`]),
   ...['motion', 'arena'].map(name => [`/shared/${name}.js`, `shared/${name}.js`]),
 ].map(async ([path, file]) => [path, await readFile(new URL(`../${file}`, import.meta.url))])));
 const server = createServer((req, res) => {

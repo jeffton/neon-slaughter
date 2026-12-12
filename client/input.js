@@ -1,12 +1,25 @@
 import { bindGamepad } from "./gamepad.js";
+import { createHaptics } from "./haptics.js";
 import { bindTouch } from "./touch.js";
 import { WALK_DEAD_ZONE } from "../shared/motion.js";
 
 const PAD_YAW_SPEED = 4.8;
 const PAD_PITCH_SPEED = 3.8;
 
-export function createInput(canvas) {
+export function createInput(canvas, onMode) {
   const gamepad = bindGamepad();
+  const haptics = createHaptics();
+  let mode, shown;
+  function select(next) {
+    mode = next;
+    haptics.select(mode, mode === "gamepad" ? gamepad.current : undefined);
+  }
+  addEventListener("pointerdown", (e) => {
+    if (e.pointerType === "touch") select("touch");
+  }, true);
+  addEventListener("gamepaddisconnected", () => {
+    if (mode === "gamepad" && !gamepad.current) select(undefined);
+  });
   const keys = new Set();
   let yaw = 0,
     pitch = 0,
@@ -25,6 +38,7 @@ export function createInput(canvas) {
     if (e.repeat || !document.querySelector("#overlay").classList.contains("hidden"))
       return;
     keys.add(e.code);
+    if (["KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(e.code)) select("desktop");
     if (e.code === "Space") {
       e.preventDefault();
       jumpPulse = true;
@@ -33,18 +47,20 @@ export function createInput(canvas) {
   addEventListener("keyup", (e) => keys.delete(e.code));
   addEventListener("mousemove", (e) => {
     if (document.pointerLockElement === canvas) {
+      if (e.movementX || e.movementY) select("desktop");
       yaw -= e.movementX * 0.0025;
       movePitch(e.movementY * 0.0025);
     }
   });
   addEventListener("mousedown", (e) => {
     if (e.button === 0 && document.pointerLockElement === canvas) {
+      select("desktop");
       fire = true;
       firePulse = true;
     }
   });
   addEventListener("mouseup", () => (fire = false));
-  const clearTouch = bindTouch(canvas, {
+  const touch = bindTouch(canvas, {
     aim(dx, dy) {
       yaw -= dx * 0.006;
       movePitch(dy * 0.006);
@@ -56,7 +72,8 @@ export function createInput(canvas) {
     },
   });
   function clearInputs(keepWalking) {
-    clearTouch(keepWalking);
+    haptics.stop();
+    touch.clear(keepWalking);
     keys.clear();
     fire = touchJumpPulse = jumpPulse = firePulse = false;
   }
@@ -67,6 +84,7 @@ export function createInput(canvas) {
   });
   return {
     clear,
+    haptics,
     clearForRespawn() {
       clearInputs(true);
       gamepad.clearActions();
@@ -89,6 +107,13 @@ export function createInput(canvas) {
     },
     pollGamepad() {
       const start = gamepad.poll();
+      if (gamepad.hasIntent || mode === "gamepad")
+        select(gamepad.current ? "gamepad" : undefined);
+      const controls = touch.held ? "touch" : mode;
+      if (controls !== shown) {
+        shown = controls;
+        onMode?.(controls);
+      }
       if (gamepad.jumpPressed && document.querySelector("#overlay").classList.contains("hidden")) jumpPulse = true;
       return start;
     },

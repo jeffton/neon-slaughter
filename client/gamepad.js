@@ -112,6 +112,7 @@ export function bindGamepad() {
         );
         next.set(pad.index, {
           id: pad.id,
+          pad,
           values,
           controls,
           masked,
@@ -127,8 +128,8 @@ export function bindGamepad() {
       }
       rearm = false;
       pendingActionMasks.clear();
+      if (pads.get(selected)?.id !== next.get(selected)?.id) selected = undefined;
       pads = next;
-      if (!pads.has(selected)) selected = undefined;
       if (!pads.get(selected)?.activity) {
         const connected = [...pads];
         const contender = connected.find(([, pad]) => pad.activity);
@@ -136,6 +137,13 @@ export function bindGamepad() {
         else if (selected === undefined) selected = connected.find(([, pad]) => pad.aimStarted)?.[0];
       }
       return pads.get(selected)?.start ?? false;
+    },
+    get current() {
+      return pads.get(selected)?.pad;
+    },
+    get hasIntent() {
+      const current = pads.get(selected);
+      return current?.activity || current?.aimStarted;
     },
     get jumpPressed() {
       return pads.get(selected)?.jumpPressed ?? false;

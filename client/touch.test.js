@@ -16,7 +16,7 @@ test('respawn preserves only a captured walking touch and follows drag, release 
   t.after(() => { delete globalThis.document; });
   let axis, jumping;
   let shots = 0;
-  const clear = bindTouch(canvas, {
+  const { clear } = bindTouch(canvas, {
     aim() { assert.fail('pre-death aiming pointer leaks'); },
     shoot() { shots++; },
     move(x, z) { axis = [x, z]; },

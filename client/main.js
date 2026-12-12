@@ -60,8 +60,14 @@ function setMenuView() {
   redrawMenu = true;
 }
 setMenuView();
-const input = createInput(renderer.domElement);
-const wounds = createWounds(document.querySelector("#hud"));
+const hud = document.querySelector("#hud");
+function setControls(mode) {
+  const touch = mode === "touch" || (!mode && matchMedia("(pointer:coarse)").matches);
+  hud.classList.toggle("touch-controls", touch);
+}
+setControls();
+const input = createInput(renderer.domElement, setControls);
+const wounds = createWounds(hud);
 const deathBlink = createDeathBlink(document.querySelector("#game"));
 const avatars = new Map();
 const effects = createEffects(scene, camera, (id) => {
@@ -320,7 +326,9 @@ function frame(now) {
         lastFire = now;
         kick = 1;
         audio.shot(weapon);
+        input.haptics.shot(weapon);
       }
+      if (!command.fire) input.haptics.release();
     }
     acc -= 1 / 60;
   }
@@ -387,6 +395,8 @@ function frame(now) {
         selfHit,
       });
       if (selfHit) {
+        if (controlling && !me.respawnAt && struck?.life === me.life && !shot.kill)
+          input.haptics.injury();
         const impact =
           shot.weapon === "orb"
             ? (target ?? (shot.kill ? (lastPose ?? me) : me))
@@ -427,6 +437,8 @@ function frame(now) {
       if (shot.player === net.id && shot.hit && shot.hit !== net.id) {
         hit = true;
         kill ||= shot.kill;
+        if (shot.kill && controlling && me && !me.respawnAt && shooterLife === me.life)
+          input.haptics.frag();
       }
     }
     if (hit) {

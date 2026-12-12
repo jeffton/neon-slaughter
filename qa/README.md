@@ -29,6 +29,10 @@ The local server replays 30 seconds from each spawn order at four fixed bot cloc
 
 The isolated probes place a stationary opponent at sampled platform, mid-flank, end-gallery, and weapon-pad points and fire a real Stitch round at the spawn. Side and end comparisons use the same grid on both layouts and skip obstructed locations. The 4/6/8-human runs use normal sequential admission and route players simultaneously to all three weapon pads without firing. Every directed graph link is walked with game collision and no jumping, and each of the four physical staircases is checked for a usable ascent and descent. Multiple open movement bearings indicate initial movement options, not independent exits.
 
+## Controller and touch feedback
+
+After `npm run build`, run `node qa/gamepad.mjs` for lifecycle, mixed input, aim and vibration cancellation, then `node qa/haptics.mjs` for a native Chromium and WebKit match against a local WebSocket peer. The latter records screenshots under `QA_OUTPUT` (default `test-results/haptics`). It uses a simulated standard pad at slot 2 alongside an idle pad, a real browser touch and keyboard, and records the browser vibration calls, not physical motor output. `QA_DIST` selects a build; `QA_EXPECT_BASELINE=1` reproduces the visible touch controls and missing feedback on `5b12307`.
+
 ## Jump input
 
 Run `QA_DIST=dist QA_VIDEO=1 node qa/jump.mjs` for real Chromium keyboard and CDP-touch input plus a simulated standard gamepad. The local match records every authoritative takeoff and landing and all outgoing browser jump pulses. It covers a single Space release, held and repeated Space, actual blur/refocus while held, touch cancel and fresh presses. The two between-sample cases pause only the browser clock to prove the trusted events happened without a gameplay send in between. Use `QA_JUMP_CASE=single` to reproduce the old runaway jump; `QA_JUMP_ENGINE=webkit` runs just the independent WPE keyboard check by default (same local WPE paths as below).

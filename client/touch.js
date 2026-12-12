@@ -90,10 +90,16 @@ export function bindTouch(canvas, { aim, shoot, move, jump }) {
       jump(false, type !== 'pointerup');
     });
   }
-  return function clearTouch(keepWalking) {
+  function clear(keepWalking) {
     fingers.clear();
     looking = jumping = undefined;
     if (!keepWalking || !walking?.touch || !stick.hasPointerCapture(walking.id)) stopWalking();
     jump(false);
+  }
+  return {
+    clear,
+    get held() {
+      return fingers.size > 0 || walking !== undefined || jumping !== undefined;
+    },
   };
 }

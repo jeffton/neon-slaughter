@@ -201,6 +201,20 @@ button {
   position: absolute;
   inset: 0;
 }
+.touch-controls #touch {
+  display: block;
+}
+.touch-controls footer {
+  position: absolute;
+  bottom: calc(165px + var(--safe-bottom));
+  left: calc(20px + var(--safe-left));
+}
+@media (orientation: landscape) {
+  .touch-controls footer {
+    bottom: calc(20px + var(--safe-bottom));
+    left: calc(135px + var(--safe-left));
+  }
+}
 #touch button,
 #stick {
   position: absolute;
@@ -253,7 +267,7 @@ button {
   }
 }
 
-@media (pointer: coarse) {
+@media (any-pointer: coarse) {
   #scoreboard {
     top: calc(116px + var(--safe-top));
     left: calc(20px + var(--safe-left));
@@ -268,17 +282,9 @@ button {
   }
   #scoreboard th:nth-child(2) { width: 4rem; }
   #scoreboard th:last-child { width: 2.5rem; }
-  #touch {
-    display: block;
-  }
   #hud {
     padding: calc(20px + var(--safe-top)) calc(20px + var(--safe-right))
       calc(20px + var(--safe-bottom)) calc(20px + var(--safe-left));
-  }
-  footer {
-    position: absolute;
-    bottom: calc(165px + var(--safe-bottom));
-    left: calc(20px + var(--safe-left));
   }
   footer strong {
     font-size: 27px;
@@ -289,7 +295,7 @@ button {
     right: calc(20px + var(--safe-right));
   }
 }
-@media (pointer: coarse) and (orientation: landscape) {
+@media (any-pointer: coarse) and (orientation: landscape) {
   #scoreboard {
     top: calc(12px + var(--safe-top));
     width: min(220px, calc(50% - 28px - var(--safe-left)));
@@ -305,10 +311,6 @@ button {
   }
   .intro > p:not(#startup-error) {
     display: none;
-  }
-  footer {
-    bottom: calc(20px + var(--safe-bottom));
-    left: calc(135px + var(--safe-left));
   }
   footer strong {
     font-size: 22px;
