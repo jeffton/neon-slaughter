@@ -145,35 +145,35 @@ function simulateRumble() {
   };
   show(first, second);
   tick();
-  input.haptics.injury();
-  input.haptics.shot('stitch');
-  input.haptics.frag();
+  input.injury();
+  input.shot('stitch');
+  input.frag();
   dispatchEvent(new Event('blur'));
   dispatchEvent(new Event('focus'));
   first.buttons[7].pressed = false;
   tick();
   first.buttons[7].pressed = true;
   tick();
-  input.haptics.shot('orb');
+  input.shot('orb');
   visibility(true);
   visibility(false);
   first.buttons[7].pressed = false;
   tick();
   first.buttons[7].pressed = true;
   tick();
-  input.haptics.shot('fan');
+  input.shot('fan');
   input.clearForRespawn();
   first.buttons[7].pressed = false;
   tick();
   first.buttons[7].pressed = true;
   tick();
-  input.haptics.shot('lance');
+  input.shot('lance');
   connection('disconnected', first);
   show(null, second);
   second.buttons[7].pressed = true;
   tick();
-  input.haptics.shot('stitch');
-  input.haptics.injury();
+  input.shot('stitch');
+  input.injury();
   input.clear();
   return calls;
 }
@@ -196,11 +196,13 @@ function simulateHybrid() {
   show(controller);
   tick();
   controller.buttons[8].pressed = false;
+  controller.buttons[7].pressed = true;
   tick();
-  input.haptics.shot('stitch');
+  input.shot('stitch');
   visibility(true);
   tick();
   visibility(false);
+  controller.buttons[7].pressed = false;
   tick();
   dispatchEvent(new Event('blur'));
   tick();
@@ -216,15 +218,26 @@ function simulateHybrid() {
   const jump = tick();
   touch('pointerup');
   const tap = tick();
-  if (tap.firePressed) input.haptics.shot('stitch');
+  if (tap.firePressed) input.shot('stitch');
+  input.release();
   tick();
-  return { calls, modes, jump: jump.jump, fired: tap.firePressed };
+  const tapModes = [...modes];
+  controller.buttons[7].pressed = true;
+  tick();
+  touch('pointerdown');
+  touch('pointerup');
+  const cooling = tick();
+  const ready = tick();
+  if (ready.fire && !ready.firePressed) input.shot('stitch');
+  input.clear();
+  return { calls, modes: tapModes, jump: jump.jump, fired: tap.firePressed, cooling: cooling.firePressed };
 }
 
-function verifyHybrid({ calls, modes, jump, fired }) {
+function verifyHybrid({ calls, modes, jump, fired, cooling }) {
   assert.deepEqual(modes, ['gamepad', 'touch'], 'View selects controller; focus and held touch do not flicker');
-  assert.ok(jump && fired);
-  assert.deepEqual(calls, ['requested', 'reset', 22], 'cancel pending rumble; hybrid tap fires on phone');
+  assert.ok(jump && fired && cooling);
+  assert.deepEqual(calls, ['requested', 'reset', 22, 0, 'requested', 'reset'],
+    'cancel pending rumble; tap fires on phone; expired tap does not reroute the held trigger');
 }
 
 function simulateAim() {

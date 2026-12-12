@@ -326,9 +326,9 @@ function frame(now) {
         lastFire = now;
         kick = 1;
         audio.shot(weapon);
-        input.haptics.shot(weapon);
+        input.shot(weapon);
       }
-      if (!command.fire) input.haptics.release();
+      if (!command.fire) input.release();
     }
     acc -= 1 / 60;
   }
@@ -396,7 +396,7 @@ function frame(now) {
       });
       if (selfHit) {
         if (controlling && !me.respawnAt && struck?.life === me.life && !shot.kill)
-          input.haptics.injury();
+          input.injury();
         const impact =
           shot.weapon === "orb"
             ? (target ?? (shot.kill ? (lastPose ?? me) : me))
@@ -438,7 +438,7 @@ function frame(now) {
         hit = true;
         kill ||= shot.kill;
         if (shot.kill && controlling && me && !me.respawnAt && shooterLife === me.life)
-          input.haptics.frag();
+          input.frag();
       }
     }
     if (hit) {

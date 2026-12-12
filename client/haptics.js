@@ -12,48 +12,48 @@ function report(error) {
 }
 
 export function createHaptics() {
-  let mode, pad, motor, previous;
+  let output, motor, previous;
   let until = 0, firing = false;
 
   function cancel() {
     if (motor) motor.reset?.().catch(report);
     else if (previous) navigator.vibrate(0);
-    motor = previous = undefined;
+    output = motor = previous = undefined;
   }
 
-  function play(name) {
-    if ((!pad && mode !== "touch") || document.hidden || !document.hasFocus()) return;
+  function play(name, device) {
+    if (!device || document.hidden || !document.hasFocus()) return;
+    if (output && (output.index !== device.index || output.id !== device.id)) cancel();
     const cue = cues[name];
     const now = performance.now();
     if (previous && now < until && previous.duration >= cue.duration) return;
-    if (mode === "touch") {
+    if (device === navigator) {
       if (!navigator.vibrate?.(cue.duration)) return;
     } else {
-      const actuator = pad.vibrationActuator;
+      const actuator = device.vibrationActuator;
       if (!actuator?.playEffect) return;
       actuator.playEffect("dual-rumble", cue).catch(report);
       motor = actuator;
     }
+    output = device;
     previous = cue;
     until = now + cue.duration;
   }
 
   return {
-    select(next, controller) {
-      if (mode !== next || pad?.index !== controller?.index || pad?.id !== controller?.id) cancel();
-      mode = next;
-      pad = controller;
+    play,
+    cancel,
+    disconnect(pad) {
+      if (output?.index === pad.index && output.id === pad.id) cancel();
     },
-    shot(weapon) {
+    shot(weapon, device) {
       if (firing) return;
       firing = true;
-      play(weapon);
+      play(weapon, device);
     },
     release() {
       firing = false;
     },
-    frag() { play("frag"); },
-    injury() { play("injury"); },
     stop() {
       cancel();
       firing = false;

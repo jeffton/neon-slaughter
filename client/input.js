@@ -9,15 +9,20 @@ const PAD_PITCH_SPEED = 3.8;
 export function createInput(canvas, onMode) {
   const gamepad = bindGamepad();
   const haptics = createHaptics();
-  let mode, shown;
+  let mode, shown, shotSource;
   function select(next) {
+    if (mode !== next) haptics.cancel();
     mode = next;
-    haptics.select(mode, mode === "gamepad" ? gamepad.current : undefined);
+  }
+  function feedbackDevice() {
+    if (mode === "touch") return navigator;
+    if (mode === "gamepad") return gamepad.current;
   }
   addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") select("touch");
   }, true);
-  addEventListener("gamepaddisconnected", () => {
+  addEventListener("gamepaddisconnected", ({ gamepad: departed }) => {
+    haptics.disconnect(departed);
     if (mode === "gamepad" && !gamepad.current) select(undefined);
   });
   const keys = new Set();
@@ -85,7 +90,10 @@ export function createInput(canvas, onMode) {
   });
   return {
     clear,
-    haptics,
+    shot(weapon) { haptics.shot(weapon, shotSource); },
+    release: haptics.release,
+    frag() { haptics.play("frag", feedbackDevice()); },
+    injury() { haptics.play("injury", feedbackDevice()); },
     clearForRespawn() {
       clearInputs(true);
       gamepad.clearActions();
@@ -138,6 +146,9 @@ export function createInput(canvas, onMode) {
           walkY;
       const magnitude = Math.hypot(x, z);
       const n = Math.max(1, magnitude);
+      if (touchShot) shotSource = navigator;
+      else if (firePulse || fire) shotSource = undefined;
+      else if (padFire) shotSource = gamepad.player;
       const result = {
         yaw,
         pitch,

@@ -150,6 +150,9 @@ export function bindGamepad() {
       }
       return player?.start ?? false;
     },
+    get player() {
+      return pads.get(selected)?.pad;
+    },
     get current() {
       return current;
     },
